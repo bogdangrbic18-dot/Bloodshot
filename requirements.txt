@@ -1,0 +1,6 @@
+numpy>=1.26
+opencv-python>=4.9
+scapy>=2.5
+textual>=0.80
+PySide6-Essentials>=6.8
+psutil>=5.9

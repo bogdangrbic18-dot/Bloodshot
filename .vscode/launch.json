@@ -1,0 +1,46 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Bloodshot Capture (desktop app)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/capture_app.py",
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Bloodshot (demo traffic)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/bloodshot.py",
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Bloodshot (LIVE - run VS Code as Administrator)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/bloodshot.py",
+      "args": [
+        "--live"
+      ],
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Capture (demo traffic)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/capture.py",
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Capture (LIVE - run VS Code as Administrator)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/capture.py",
+      "args": [
+        "--live"
+      ],
+      "console": "integratedTerminal"
+    }
+  ]
+}
