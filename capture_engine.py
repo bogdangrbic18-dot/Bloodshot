@@ -1,12 +1,3 @@
-"""
-capture_engine.py - the non-UI half of BLOODSHOT // CAPTURE.
-
-  * dissect()        turns a scapy packet into Wireshark-style columns
-  * compile_filter() a small display-filter language (tcp && port == 443, ...)
-  * AlertEngine      new devices, port scans, ARP spoofing
-  * DemoTraffic      realistic fake traffic so the app works without admin rights
-  * LiveCapture      real sniffing via scapy (needs Npcap + Administrator on Windows)
-"""
 from __future__ import annotations
 
 import queue
@@ -18,18 +9,16 @@ import time
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
 
-from scapy.all import (ARP, DNS, DNSQR, DNSRR, ICMP, IP, TCP, UDP, Ether, IPv6, Raw,  # noqa: F401
+from scapy.all import (ARP, DNS, DNSQR, DNSRR, ICMP, IP, TCP, UDP, Ether, IPv6, Raw,
                        conf)
 
 conf.verb = 0
 
 
-# ============================================================================ records
-
 @dataclass
 class Rec:
     no: int
-    t: float            # seconds since capture start
+    t: float
     pkt: object
     src: str
     dst: str
@@ -42,7 +31,7 @@ class Rec:
     sev: str | None = None
     outbound: bool = False
     layers: set = field(default_factory=set)
-    app: str | None = None          # display name of the program that owns this packet's connection
+    app: str | None = None
 
 
 TCP_FLAGS = {"F": "FIN", "S": "SYN", "R": "RST", "P": "PSH", "A": "ACK", "U": "URG", "E": "ECE", "C": "CWR"}
@@ -51,14 +40,13 @@ WELL_KNOWN = {53: "DNS", 80: "HTTP", 443: "TLS", 5353: "MDNS", 1900: "SSDP", 67:
 
 
 def _tls_sni(p: bytes) -> str | None:
-    """Server name from a TLS ClientHello, if this payload is one."""
     try:
         if len(p) < 43 or p[0] != 0x16 or p[5] != 0x01:
             return None
         i = 5 + 4 + 2 + 32
-        i += 1 + p[i]                                   # session id
-        i += 2 + struct.unpack(">H", p[i:i + 2])[0]     # cipher suites
-        i += 1 + p[i]                                   # compression
+        i += 1 + p[i]
+        i += 2 + struct.unpack(">H", p[i:i + 2])[0]
+        i += 1 + p[i]
         end = i + 2 + struct.unpack(">H", p[i:i + 2])[0]
         i += 2
         while i + 4 <= end:
@@ -67,13 +55,12 @@ def _tls_sni(p: bytes) -> str | None:
                 n = struct.unpack(">H", p[i + 7:i + 9])[0]
                 return p[i + 9:i + 9 + n].decode(errors="replace")
             i += 4 + el
-    except Exception:  # noqa: BLE001
+    except Exception:
         return None
     return None
 
 
 def dissect(pkt) -> dict:
-    """Wireshark-style summary columns for one packet."""
     d = {"src": "?", "dst": "?", "proto": pkt.lastlayer().name.upper()[:8], "info": pkt.summary(),
          "sport": None, "dport": None, "layers": set()}
     layers = d["layers"]
@@ -145,7 +132,7 @@ def dissect(pkt) -> dict:
                     try:
                         rr = dn.an[i]
                         ans.append(str(rr.rdata if not isinstance(rr.rdata, bytes) else rr.rdata.decode(errors='replace')))
-                    except Exception:  # noqa: BLE001
+                    except Exception:
                         break
                 info = f"Standard query response 0x{dn.id:04x} {qtype} {name} " + " ".join(ans[:3])
             d.update(proto=label, info=info)
@@ -163,8 +150,6 @@ def dissect(pkt) -> dict:
         return d
     return d
 
-
-# ============================================================================ filters
 
 class FilterError(ValueError):
     pass
@@ -228,7 +213,6 @@ def _cmp(a, op, b):
 
 
 def compile_filter(text: str):
-    """Returns a predicate(rec) -> bool. Raises FilterError on bad syntax."""
     text = text.strip()
     if not text:
         return lambda rec: True
@@ -328,8 +312,6 @@ def compile_filter(text: str):
     return pred
 
 
-# ============================================================================ alerts
-
 class AlertEngine:
     def __init__(self):
         self.ip_mac: dict[str, str] = {}
@@ -366,8 +348,6 @@ class AlertEngine:
         return alert
 
 
-# ============================================================================ sources
-
 ME, ME_MAC = "192.168.1.23", "3c:22:fb:9a:11:07"
 ROUTER, ROUTER_MAC = "192.168.1.1", "f4:92:bf:00:5e:01"
 
@@ -375,7 +355,7 @@ ROUTER, ROUTER_MAC = "192.168.1.1", "f4:92:bf:00:5e:01"
 def _client_hello(host: str) -> bytes:
     name = host.encode()
     sni = struct.pack(">HHHBH", 0, len(name) + 5, len(name) + 3, 0, len(name)) + name
-    exts = sni + bytes.fromhex("002b0003020304")                      # supported_versions: TLS1.3
+    exts = sni + bytes.fromhex("002b0003020304")
     body = (b"\x03\x03" + random.randbytes(32) + b"\x20" + random.randbytes(32) +
             b"\x00\x06\x13\x01\x13\x02\x13\x03" + b"\x01\x00" + struct.pack(">H", len(exts)) + exts)
     hs = b"\x01" + struct.pack(">I", len(body))[1:] + body
@@ -403,7 +383,7 @@ class Source:
                 pass
 
 
-DEMO_APPS = {   # image, exe, sites
+DEMO_APPS = {
     "code": ("Code.exe", r"C:\Users\you\AppData\Local\Programs\Microsoft VS Code\Code.exe",
              ["github.com", "pypi.org", "files.pythonhosted.org", "update.code.visualstudio.com"]),
     "chrome": ("chrome.exe", r"C:\Program Files\Google\Chrome\Application\chrome.exe",
@@ -446,12 +426,9 @@ class DemoTraffic(Source):
             geoip.override(ip, cc)
 
     def own(self, proto: str, port: int, app: str):
-        """Pretend program `app` opened local port `port` (what the OS socket table would say)."""
         self.app_ports[(proto, port)] = self.app_info[app]
 
     def put(self, pkt):
-        # round-trip through bytes so every length/checksum field is filled in,
-        # exactly like a packet captured off the wire
         t = time.time()
         built = Ether(bytes(pkt))
         built.time = t
@@ -475,7 +452,7 @@ class DemoTraffic(Source):
         sneaky_stage = 0
         while not self._stop.is_set():
             r = rng.random()
-            if r < 0.22:                                                  # DNS lookup
+            if r < 0.22:
                 host = rng.choice(self.sites)
                 qid, sport = rng.randint(0, 0xFFFF), rng.randint(49152, 65535)
                 self.own("UDP", sport, "dns")
@@ -487,7 +464,7 @@ class DemoTraffic(Source):
                 time.sleep(rng.uniform(0.005, 0.03))
                 self.put(self.eth(ROUTER_MAC, ME_MAC) / IP(src=ROUTER, dst=ME) / UDP(sport=53, dport=sport) /
                          DNS(id=qid, qr=1, ra=1, qd=DNSQR(qname=host), an=DNSRR(rrname=host, rdata=ip, ttl=300)))
-            elif r < 0.50:                                                # TLS session
+            elif r < 0.50:
                 host = rng.choice(self.sites)
                 ip = dns_cache.get(host, "142.250.74.46")
                 self.geoip.override(ip, DEMO_COUNTRY.get(host, "US"))
@@ -505,7 +482,7 @@ class DemoTraffic(Source):
                     self.put(i / TCP(sport=443, dport=sp, flags="PA", seq=aseq + 1, ack=seq + 1 + len(ch)) /
                              Raw(b"\x17\x03\x03" + struct.pack(">H", n) + random.randbytes(n)))
                     time.sleep(rng.uniform(0.001, 0.02))
-            elif r < 0.60:                                                # QUIC
+            elif r < 0.60:
                 ip = f"142.250.{rng.randint(0, 255)}.{rng.randint(1, 254)}"
                 sp = rng.randint(49152, 65535)
                 self.own("UDP", sp, "chrome")
@@ -515,7 +492,7 @@ class DemoTraffic(Source):
                     pkt = (self.eth() / IP(src=ME, dst=ip) / UDP(sport=sp, dport=443) / Raw(first)) if k % 2 == 0 else \
                           (self.eth(ROUTER_MAC, ME_MAC) / IP(src=ip, dst=ME) / UDP(sport=443, dport=sp) / Raw(first))
                     self.put(pkt)
-            elif r < 0.66:                                                # plain HTTP
+            elif r < 0.66:
                 ip = f"93.184.{rng.randint(0, 255)}.{rng.randint(1, 254)}"
                 sp = rng.randint(49152, 65535)
                 self.own("TCP", sp, "ncsi")
@@ -525,12 +502,12 @@ class DemoTraffic(Source):
                          Raw(f"GET {path} HTTP/1.1\r\nHost: {ip}\r\nUser-Agent: Bloodshot\r\n\r\n".encode()))
                 self.put(self.eth(ROUTER_MAC, ME_MAC) / IP(src=ip, dst=ME) / TCP(sport=80, dport=sp, flags="PA") /
                          Raw(b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 22\r\n\r\nMicrosoft Connect Test"))
-            elif r < 0.74:                                                # ARP chatter
+            elif r < 0.74:
                 dev = rng.choice(list(self.devices))
                 self.put(Ether(src=ROUTER_MAC, dst="ff:ff:ff:ff:ff:ff") / ARP(op=1, psrc=ROUTER, hwsrc=ROUTER_MAC, pdst=dev))
                 self.put(Ether(src=self.devices[dev], dst=ROUTER_MAC) /
                          ARP(op=2, psrc=dev, hwsrc=self.devices[dev], pdst=ROUTER, hwdst=ROUTER_MAC))
-            elif r < 0.82:                                                # mDNS / SSDP
+            elif r < 0.82:
                 dev = rng.choice(list(self.devices))
                 if rng.random() < 0.5:
                     self.put(Ether(src=self.devices[dev], dst="01:00:5e:00:00:fb") / IP(src=dev, dst="224.0.0.251") /
@@ -541,34 +518,36 @@ class DemoTraffic(Source):
                     self.put(Ether(src=self.devices[dev], dst="01:00:5e:7f:ff:fa") / IP(src=dev, dst="239.255.255.250") /
                              UDP(sport=rng.randint(40000, 60000), dport=1900) /
                              Raw(b"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\n\r\n"))
-            elif r < 0.88:                                                # ping
+            elif r < 0.88:
                 ident = rng.randint(1, 0xFFFF)
                 for s in range(1, 4):
                     self.put(self.eth() / IP(src=ME, dst="1.1.1.1") / ICMP(type=8, id=ident, seq=s) / Raw(b"abcdefgh" * 4))
                     self.put(self.eth(ROUTER_MAC, ME_MAC) / IP(src="1.1.1.1", dst=ME) / ICMP(type=0, id=ident, seq=s) / Raw(b"abcdefgh" * 4))
-            elif r < 0.884:                                               # cleartext login (bad!)
+            elif r < 0.884:
                 ip = "203.0.113.50"
                 sp = rng.randint(49152, 65535)
                 self.own("TCP", sp, "router")
                 self.put(self.eth() / IP(src=ME, dst=ip) / TCP(sport=sp, dport=80, flags="PA") /
                          Raw(b"POST /login HTTP/1.1\r\nHost: router-admin.example\r\nContent-Type: "
                              b"application/x-www-form-urlencoded\r\n\r\nusername=admin&password=hunter2"))
-            elif r < 0.888:                                               # DNS tunnelling-looking lookup
-                label = "".join(rng.choice("abcdefghijklmnopqrstuvwxyz0123456789") for _ in range(44))
-                self.put(self.eth(self.devices["192.168.1.31"]) / IP(src="192.168.1.31", dst=ROUTER) / UDP(sport=rng.randint(49152, 65535), dport=53) /
-                         DNS(id=rng.randint(0, 65535), rd=1, qd=DNSQR(qname=f"{label}.t.exfil-test.example", qtype=16)))
-            elif r < 0.892:                                               # telnet attempt
+            elif r < 0.888:
+                for _ in range(4):
+                    label = "".join(rng.choice("abcdefghijklmnopqrstuvwxyz0123456789") for _ in range(44))
+                    self.put(self.eth(self.devices["192.168.1.31"]) / IP(src="192.168.1.31", dst=ROUTER) /
+                             UDP(sport=rng.randint(49152, 65535), dport=53) /
+                             DNS(id=rng.randint(0, 65535), rd=1, qd=DNSQR(qname=f"{label}.t.exfil-test.example", qtype=16)))
+            elif r < 0.892:
                 sp = rng.randint(49152, 65535)
                 self.own("TCP", sp, "telnet")
                 self.put(self.eth() / IP(src=ME, dst="198.51.100.23") / TCP(sport=sp, dport=23, flags="S"))
             now = time.time()
-            if now > next_newdev:                                          # a new device joins
+            if now > next_newdev:
                 ip = f"192.168.1.{rng.randint(100, 220)}"
                 mac = ":".join(f"{rng.randint(0, 255):02x}" for _ in range(6))
                 self.devices[ip] = mac
                 self.put(Ether(src=mac, dst="ff:ff:ff:ff:ff:ff") / ARP(op=1, psrc=ip, hwsrc=mac, pdst=ROUTER))
                 next_newdev = now + rng.uniform(25, 45)
-            if now > next_scan:                                            # port scan burst
+            if now > next_scan:
                 attacker = "192.168.1.66"
                 amac = "00:0c:29:66:66:66"
                 for port in rng.sample(range(1, 10000), 40):
@@ -576,7 +555,7 @@ class DemoTraffic(Source):
                              TCP(sport=rng.randint(40000, 60000), dport=port, flags="S"))
                     self.put(self.eth(ME_MAC, amac) / IP(src=ME, dst=attacker) / TCP(sport=port, dport=40000, flags="RA"))
                 next_scan = now + rng.uniform(40, 70)
-            if now > next_sneaky:                                          # a program in Temp phones home
+            if now > next_sneaky:
                 stage_ip, cc = (("151.101.1.69", "US") if sneaky_stage == 0 else
                                 (f"95.163.{rng.randint(0, 255)}.{rng.randint(1, 254)}", "RU"))
                 self.geoip.override(stage_ip, cc)
@@ -590,7 +569,7 @@ class DemoTraffic(Source):
                     self.put(o / TCP(sport=sp, dport=8443, flags="PA") / Raw(random.randbytes(1400)))
                 sneaky_stage += 1
                 next_sneaky = now + rng.uniform(8, 15) if sneaky_stage == 1 else now + rng.uniform(30, 50)
-            if now > next_spoof:                                           # ARP spoof attempt
+            if now > next_spoof:
                 self.put(Ether(src="00:0c:29:66:66:66", dst=ME_MAC) /
                          ARP(op=2, psrc=ROUTER, hwsrc="00:0c:29:66:66:66", pdst=ME, hwdst=ME_MAC))
                 next_spoof = now + rng.uniform(60, 90)
@@ -611,7 +590,7 @@ class LiveCapture(Source):
                   stop_filter=lambda _: self._stop.is_set())
         except PermissionError:
             self.error = "Permission denied: run as Administrator (and install Npcap)"
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             msg = str(e)
             if any(w in msg.lower() for w in ("winpcap", "npcap", "libpcap", "pcap is not installed", "layer 2")):
                 self.error = "Npcap isn't installed. Get it free from npcap.com, then restart Bloodshot."
@@ -634,11 +613,9 @@ class FileSource(Source):
                     while self.q.qsize() > 50000:
                         time.sleep(0.05)
                     self.q.put(pkt)
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             self.error = f"Could not read {self.path}: {e}"
 
-
-# ============================================================================ analyzer (used by the desktop app)
 
 import math as _math
 
@@ -664,7 +641,7 @@ def vendor(mac: str) -> str:
 class Alert:
     t: float
     no: int
-    severity: str        # HIGH / MED / LOW
+    severity: str
     kind: str
     text: str
 
@@ -693,9 +670,9 @@ class Conv:
     end: float = 0.0
     nos: list = field(default_factory=list)
     label: str = ""
-    app: object = None              # AppStat once we know which program owns it
+    app: object = None
     app_tries: float = -1.0
-    pend_in: int = 0                # bytes seen before the owner was known
+    pend_in: int = 0
     pend_out: int = 0
 
 
@@ -706,9 +683,9 @@ def _entropy(s: str) -> float:
     return -sum(n / len(s) * _math.log2(n / len(s)) for n in c.values())
 
 
-from collections import Counter  # noqa: E402
+from collections import Counter
 
-LEARN_SECONDS = 30          # first N seconds: learn which devices are normal, don't flag them
+LEARN_SECONDS = 30
 
 KIND_INFO = {
     "PORT SCAN": dict(
@@ -785,7 +762,7 @@ KIND_INFO = {
              "the program if you don't trust it."),
 }
 SEV_RANK = {"HIGH": 3, "MED": 2, "LOW": 1}
-PROFILES = {"Quiet": 3, "Balanced": 2, "Paranoid": 1}     # minimum severity that pops up a notification
+PROFILES = {"Quiet": 3, "Balanced": 2, "Paranoid": 1}
 
 
 @dataclass
@@ -798,12 +775,12 @@ class Incident:
     last: float
     count: int = 0
     nos: list = field(default_factory=list)
-    status: str = "open"          # open / resolved
+    status: str = "open"
     detail: str = ""
-    seen: bool = False            # has the user looked at it
-    wall_first: float = 0.0       # real clock time (for history)
+    seen: bool = False
+    wall_first: float = 0.0
     wall_last: float = 0.0
-    app_key: str = ""             # for app findings: which program (lets the UI offer "Block app")
+    app_key: str = ""
 
     @property
     def title(self):
@@ -814,6 +791,22 @@ class Incident:
 
 CRED_PATTERNS = [re.compile(p, re.I) for p in (rb"authorization:\s*basic\s+[a-z0-9+/=]+", rb"(pass(word)?|pwd)=[^&\s]+",
                                                 rb"^USER \S+\r?\n", rb"^PASS \S+")]
+ENCRYPTED_PORTS = {443, 8443, 993, 995, 465, 563, 636, 853, 989, 990, 5061, 5223, 3389}
+CDN_SUFFIXES = (".googleapis.com", ".gvt1.com", ".gvt2.com", ".googleusercontent.com", ".azurefd.net",
+                ".azureedge.net", ".trafficmanager.net", ".windows.net", ".microsoft.com", ".msedge.net",
+                ".footprintdns.com", ".akamaiedge.net", ".akamai.net", ".akadns.net", ".cloudfront.net",
+                ".amazonaws.com", ".fastly.net", ".cloudflare.net", ".discordapp.net", ".discord.media",
+                ".steamcontent.com", ".apple.com", ".icloud.com", ".edgekey.net", ".l.google.com")
+
+
+def _encrypted(rec, load: bytes) -> bool:
+    if rec.sport in ENCRYPTED_PORTS or rec.dport in ENCRYPTED_PORTS:
+        return True
+    if rec.proto.startswith(("TLS", "QUIC", "SSL", "DTLS")):
+        return True
+    return len(load) >= 5 and 0x14 <= load[0] <= 0x17 and load[1] == 0x03
+
+
 RISKY_PORTS = {21: "FTP", 23: "Telnet", 445: "SMB", 3389: "RDP", 5900: "VNC", 1433: "MSSQL", 3306: "MySQL"}
 
 
@@ -823,16 +816,16 @@ class AppStat:
     name: str
     image: str
     exe: str
-    info: object = None            # apps.AppInfo
+    info: object = None
     bytes_in: int = 0
     bytes_out: int = 0
     pkts: int = 0
     first: float = 0.0
     last: float = 0.0
-    remotes: dict = field(default_factory=dict)     # ip -> [bytes_in, bytes_out, last_t, cc]
+    remotes: dict = field(default_factory=dict)
     countries: Counter = field(default_factory=Counter)
     conns: int = 0
-    up_window: deque = field(default_factory=lambda: deque(maxlen=600))   # (second, bytes_out)
+    up_window: deque = field(default_factory=lambda: deque(maxlen=600))
     up_alerted: float = -1e9
 
     @property
@@ -840,11 +833,10 @@ class AppStat:
         return self.bytes_in + self.bytes_out
 
 
-BIG_UPLOAD_BYTES = 150 * 1024 * 1024        # in 5 minutes, by a program that isn't a known uploader
+BIG_UPLOAD_BYTES = 150 * 1024 * 1024
 
 
 class Analyzer:
-    """Holds every packet plus the derived tables the UI shows."""
 
     def __init__(self):
         self.recs: list[Rec] = []
@@ -852,10 +844,10 @@ class Analyzer:
         self.alerts: list[Alert] = []
         self.devices: dict[str, Device] = {}
         self.convs: dict[tuple, Conv] = {}
-        self.dns: list[tuple] = []           # (t, no, client, query, qtype, answers)
-        self.tls: dict[str, list] = {}       # sni -> [first_t, server_ip, client, count]
+        self.dns: list[tuple] = []
+        self.tls: dict[str, list] = {}
         self.protos: Counter = Counter()
-        self.io: dict[int, list] = defaultdict(lambda: [0, 0, 0])   # second -> [pkts, bytes, alerts]
+        self.io: dict[int, list] = defaultdict(lambda: [0, 0, 0])
         self.bytes = 0
         self._ip_mac: dict[str, str] = {}
         self._syns: dict[str, deque] = defaultdict(lambda: deque(maxlen=256))
@@ -865,19 +857,17 @@ class Analyzer:
         self.incidents: dict[tuple, Incident] = {}
         self.ignored_kinds: set[str] = set()
         self.trusted: set[str] = set()
-        self.version = 0              # bumps whenever incidents change (UI refresh hint)
-        # ---- per-app tracking (set up by the UI: a ProcessTracker for live capture, DemoResolver for demo)
+        self.version = 0
         self.resolver = None
-        self.history = None           # history.History, if this capture should be remembered
+        self.history = None
         self.apps: dict[str, AppStat] = {}
-        self.ip_names: dict[str, str] = {}      # ip -> hostname learned from DNS answers / TLS SNI
-        self.known_apps: set[str] = set()       # every app seen so far (history + this session)
-        self.prior_apps: set[str] = set()       # apps seen in earlier sessions only
+        self.ip_names: dict[str, str] = {}
+        self.known_apps: set[str] = set()
+        self.prior_apps: set[str] = set()
         self.known_countries: set[tuple] = set()
-        self.blocked_apps: set[str] = set()     # exe paths (lowercase) blocked in the firewall
+        self.blocked_apps: set[str] = set()
         self.blocked_ips: set[str] = set()
 
-    # ------------------------------------------------------------------
     def conv_key(self, rec: Rec):
         if rec.sport is not None:
             ends = sorted([(rec.src, rec.sport), (rec.dst, rec.dport)])
@@ -886,7 +876,6 @@ class Analyzer:
         return (rec.proto,) + tuple(sorted([(rec.src, 0), (rec.dst, 0)]))
 
     def alert(self, rec: Rec, sev: str, kind: str, text: str, subject: str = "", app_key: str = ""):
-        """Record one finding. Findings with the same (kind, subject) are merged into one incident."""
         if kind in self.ignored_kinds or subject in self.trusted or rec.src in self.trusted \
                 or (Ether in rec.pkt and rec.pkt[Ether].src.lower() in self.trusted) \
                 or (app_key and app_key in self.trusted):
@@ -899,7 +888,7 @@ class Analyzer:
         key = (kind, subject)
         inc = self.incidents.get(key)
         if inc is not None and inc.status == "resolved" and sev == "LOW" and inc.severity == "LOW":
-            inc.count += 1                    # low-risk noise stays resolved once you've dismissed it
+            inc.count += 1
             inc.last = rec.t
             a.incident, a.new_incident = inc, False
             return a
@@ -928,7 +917,6 @@ class Analyzer:
                       key=lambda i: (-SEV_RANK[i.severity], -i.last))
 
     def health(self) -> int:
-        """100 = nothing open. Each risk level has a cap so many small things never look like one big one."""
         n = {"HIGH": 0, "MED": 0, "LOW": 0}
         for i in self.open_incidents():
             n[i.severity] += 1
@@ -959,7 +947,6 @@ class Analyzer:
         self.trusted.discard(subject.lower())
         self.version += 1
 
-    # ------------------------------------------------------------------ per-app tracking
     def _account_app(self, rec: Rec, c: Conv, ts: float):
         res = self.resolver
         if res is None or rec.sport is None:
@@ -971,7 +958,7 @@ class Analyzer:
         else:
             return
         if c.app is None:
-            if rec.t - c.app_tries < 0.5:          # owner unknown: retry at most twice a second
+            if rec.t - c.app_tries < 0.5:
                 (c.__setattr__("pend_out", c.pend_out + rec.length) if out else
                  c.__setattr__("pend_in", c.pend_in + rec.length))
                 return
@@ -985,7 +972,7 @@ class Analyzer:
                 return
             c.app = self._app_for(info, rec)
             c.app.conns += 1
-            if c.pend_in or c.pend_out:             # count what flowed before we knew the owner
+            if c.pend_in or c.pend_out:
                 self._add_bytes(c.app, rec, remote, c.pend_in, c.pend_out, ts)
                 c.pend_in = c.pend_out = 0
         a = c.app
@@ -996,7 +983,8 @@ class Analyzer:
         a = self.apps.get(info.key)
         if a is None:
             a = self.apps[info.key] = AppStat(info.key, info.name, info.image, info.exe, info, first=rec.t)
-            if rec.t > LEARN_SECONDS and info.key not in self.known_apps and self.prior_apps:   # not on 1st run
+            if rec.t > LEARN_SECONDS and info.key not in self.known_apps and self.prior_apps \
+                    and info.key != "unknown":
                 self.alert(rec, "LOW", "NEW APP", f"{info.name} ({info.exe or info.image})", subject=info.name,
                            app_key=info.key)
             self.known_apps.add(info.key)
@@ -1017,7 +1005,7 @@ class Analyzer:
             r = a.remotes[remote] = [0, 0, rec.t, cc]
             if cc and cc != "LAN" and (a.key, cc) not in self.known_countries:
                 self.known_countries.add((a.key, cc))
-                settled = a.key in self.prior_apps or bool(a.info.odd_place)   # known from before, or suspicious
+                settled = a.key in self.prior_apps or bool(a.info.odd_place)
                 if rec.t > LEARN_SECONDS and not a.info.is_browser and len(a.countries) > 0 and settled:
                     self.alert(rec, "LOW", "NEW COUNTRY",
                                f"{a.name} → {remote} ({self.ip_names.get(remote, 'no name')})",
@@ -1060,10 +1048,9 @@ class Analyzer:
         b[0] += 1
         b[1] += rec.length
 
-        # ---- devices
         if Ether in pkt:
             mac = pkt[Ether].src.lower()
-            if not (int(mac[:2], 16) & 1):                     # ignore multicast sources
+            if not (int(mac[:2], 16) & 1):
                 dev = self.devices.get(mac)
                 if dev is None:
                     dev = self.devices[mac] = Device(mac, vendor(mac), first=rec.t)
@@ -1074,7 +1061,6 @@ class Analyzer:
                 if ip and ip.startswith(("192.168.", "10.", "172.")):
                     dev.ips.add(ip)
 
-        # ---- ARP spoofing
         if ARP in pkt and pkt[ARP].op == 2:
             ip, mac = pkt[ARP].psrc, pkt[ARP].hwsrc.lower()
             old = self._ip_mac.get(ip)
@@ -1082,7 +1068,6 @@ class Analyzer:
                 self.alert(rec, "HIGH", "ARP SPOOF", f"{ip} moved from {old} to {mac}", subject=ip)
             self._ip_mac[ip] = mac
 
-        # ---- port scans
         if TCP in pkt and str(pkt[TCP].flags) == "S" and IP in pkt:
             src = pkt[IP].src
             q = self._syns[src]
@@ -1092,8 +1077,7 @@ class Analyzer:
                 self._scan_cool[src] = rec.t
                 self.alert(rec, "HIGH", "PORT SCAN", f"{src} probed {len(ports)} ports in 3s", subject=src)
 
-        # ---- cleartext credentials
-        if (TCP in pkt or UDP in pkt) and Raw in pkt:
+        if (TCP in pkt or UDP in pkt) and Raw in pkt and not _encrypted(rec, bytes(pkt[Raw].load)):
             load = bytes(pkt[Raw].load)
             k = (rec.src, rec.dst)
             if any(p.search(load) for p in CRED_PATTERNS) and rec.t - getattr(self, "_cred_seen", {}).get(k, -999) > 60:
@@ -1101,7 +1085,6 @@ class Analyzer:
                 self.alert(rec, "HIGH", "CLEARTEXT CREDENTIALS",
                            f"{rec.src} → {rec.dst}:{rec.dport} sent a password unencrypted", subject=rec.dst)
 
-        # ---- risky services
         if TCP in pkt and str(pkt[TCP].flags) == "S":
             svc = RISKY_PORTS.get(pkt[TCP].dport)
             k = (rec.dst, pkt[TCP].dport)
@@ -1111,7 +1094,6 @@ class Analyzer:
                     self.alert(rec, "LOW", "RISKY SERVICE", f"connection to {svc} on {rec.dst}",
                                subject=f"{svc} on {rec.dst}")
 
-        # ---- DNS log + tunnelling heuristics
         if DNS in pkt and pkt[DNS].qd:
             dn = pkt[DNS]
             q = dn.qd.qname.decode(errors="replace").rstrip(".")
@@ -1120,9 +1102,14 @@ class Analyzer:
                 self.dns.append([rec.t, rec.no, rec.src, q, qtype, ""])
                 self._pending_dns[dn.id] = len(self.dns) - 1
                 first = q.split(".")[0]
-                if len(first) > 30 and _entropy(first) > 3.5:
-                    self.alert(rec, "MED", "DNS TUNNEL?", f"lookup {q[:70]} from {rec.src}",
-                               subject=".".join(q.split(".")[-2:]))
+                base = ".".join(q.split(".")[-2:]).lower()
+                if len(first) > 30 and _entropy(first) > 3.5 and not q.lower().endswith(CDN_SUFFIXES):
+                    hits = self.__dict__.setdefault("_tunnel_hits", defaultdict(deque))[base]
+                    hits.append(rec.t)
+                    while hits and rec.t - hits[0] > 60:
+                        hits.popleft()
+                    if len(hits) >= 3:
+                        self.alert(rec, "MED", "DNS TUNNEL?", f"lookup {q[:70]} from {rec.src}", subject=base)
             else:
                 i = self._pending_dns.pop(dn.id, None)
                 ans = []
@@ -1130,7 +1117,7 @@ class Analyzer:
                     try:
                         rd = dn.an[k].rdata
                         ans.append(rd.decode(errors="replace") if isinstance(rd, bytes) else str(rd))
-                    except Exception:  # noqa: BLE001
+                    except Exception:
                         break
                 if i is not None:
                     self.dns[i][5] = ", ".join(ans[:4])
@@ -1138,7 +1125,6 @@ class Analyzer:
                     if v.count(".") == 3 and v.replace(".", "").isdigit() or ":" in v:
                         self.ip_names[v] = q
 
-        # ---- TLS sites
         if rec.info.startswith("Client Hello (SNI="):
             sni = rec.info[18:-1]
             e = self.tls.get(sni)
@@ -1148,11 +1134,9 @@ class Analyzer:
                 self.tls[sni] = [rec.t, rec.dst, rec.src, 1]
             self.ip_names[rec.dst] = sni
 
-        # ---- plain HTTP leaving the network
         if rec.proto == "HTTP" and rec.outbound and rec.info.startswith(("GET", "POST")) and rec.alert is None:
             self.alert(rec, "LOW", "PLAIN HTTP", f"{rec.info[:60]} → {rec.dst}", subject="web")
 
-        # ---- conversations
         key = self.conv_key(rec)
         c = self.convs.get(key)
         if c is None:

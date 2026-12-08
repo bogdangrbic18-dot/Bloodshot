@@ -1,24 +1,3 @@
-"""
-BLOODSHOT - the eye that stays up all night watching your network.
-
-net_signals.py - turns live network traffic into eye signals for crimson_eye.py
-
-    sniffer thread (scapy)  ->  events  ->  SignalMixer  ->  yaw, pitch, pupil_scale, lid_open, threat, glitch
-
-Usage in your main loop:
-
-    from net_signals import NetWatcher
-    watcher = NetWatcher(demo=False)   # demo=True fakes traffic, no admin/Npcap needed
-    watcher.start()
-    ...
-    s = watcher.signals(dt)            # call once per frame
-    frame = eye.render_frame(t, s.yaw, s.pitch, s.pupil_scale, s.lid_open, s.threat, s.glitch)
-    for line in watcher.drain_log():   # optional crimson text overlay
-        print(line)
-
-Windows: install Npcap (https://npcap.com) and run the terminal as Administrator.
-Only monitor networks you own or are allowed to monitor.
-"""
 from __future__ import annotations
 
 import hashlib
@@ -35,27 +14,24 @@ from dataclasses import dataclass
 APP_NAME = "Bloodshot"
 TAG = "[BLOODSHOT]"
 
-# --------------------------------------------------------------------------- output
 
 @dataclass
 class EyeSignals:
-    yaw: float = 0.0          # -1..1  (left/right)
-    pitch: float = 0.0        # -1..1  (down/up)
-    pupil_scale: float = 0.5  # 0.2..1.0
-    lid_open: float = 0.6     # 0.02..0.88  (matches your clip range)
-    threat: float = 0.0       # 0..1
-    glitch: float = 0.0       # 0..1
+    yaw: float = 0.0
+    pitch: float = 0.0
+    pupil_scale: float = 0.5
+    lid_open: float = 0.6
+    threat: float = 0.0
+    glitch: float = 0.0
 
 
 @dataclass
 class Event:
-    kind: str                 # packet | new_device | foreign | scan
+    kind: str
     host: str
     size: int = 0
     note: str = ""
 
-
-# --------------------------------------------------------------------------- helpers
 
 def _is_local(ip: str) -> bool:
     try:
@@ -66,7 +42,6 @@ def _is_local(ip: str) -> bool:
 
 
 def host_direction(host: str) -> tuple[float, float]:
-    """Stable gaze direction per host, so you learn where each device 'lives'."""
     h = hashlib.md5(host.encode()).digest()
     ang = (h[0] / 255.0) * 2 * math.pi
     r = 0.55 + 0.4 * (h[1] / 255.0)
@@ -74,17 +49,14 @@ def host_direction(host: str) -> tuple[float, float]:
 
 
 def _approach(cur: float, target: float, rate: float, dt: float) -> float:
-    """Frame-rate independent exponential smoothing."""
     return cur + (target - cur) * (1.0 - math.exp(-rate * dt))
 
-
-# --------------------------------------------------------------------------- mixer
 
 class SignalMixer:
     def __init__(self) -> None:
         self.s = EyeSignals()
-        self.rate = 0.0                       # packets counted this frame
-        self.pps = 0.0                        # smoothed packets/sec
+        self.rate = 0.0
+        self.pps = 0.0
         self.load = 0.0
         self.host_bytes: dict[str, float] = defaultdict(float)
         self.threat_pulse = 0.0
@@ -112,20 +84,17 @@ class SignalMixer:
 
     def update(self, dt: float) -> EyeSignals:
         s = self.s
-        # rate: count accumulated this frame -> packets/sec, smoothed
         pps = self.rate / max(dt, 1e-3)
         self.rate = 0.0
         self.pps = _approach(self.pps, pps, 2.0, dt)
-        load = min(1.0, math.log10(1 + self.pps) / 3.0)   # ~1000 pps => 1.0
+        load = min(1.0, math.log10(1 + self.pps) / 3.0)
 
-        # decay per-host bytes, find busiest
         for k in list(self.host_bytes):
             self.host_bytes[k] *= math.exp(-1.5 * dt)
             if self.host_bytes[k] < 1:
                 del self.host_bytes[k]
         busiest = max(self.host_bytes, key=self.host_bytes.get, default=None)
 
-        # gaze target: snap event > busiest host > idle drift
         t = time.time()
         if self.snap_time > 0:
             self.snap_time -= dt
@@ -138,22 +107,18 @@ class SignalMixer:
             ty = 0.35 * math.sin(t * 0.31) + 0.1 * math.sin(t * 1.7)
             tp = 0.2 * math.sin(t * 0.23 + 1.0)
             gaze_rate = 1.0
-        # micro-saccades scale with load
         ty += random.gauss(0, 0.01 + 0.03 * load)
         tp += random.gauss(0, 0.01 + 0.03 * load)
         s.yaw = _approach(s.yaw, max(-1, min(1, ty)), gaze_rate, dt)
         s.pitch = _approach(s.pitch, max(-1, min(1, tp)), gaze_rate, dt)
 
-        # pulses decay
         self.threat_pulse *= math.exp(-0.2 * dt)
         self.glitch_pulse *= math.exp(-2.5 * dt)
         s.threat = _approach(s.threat, self.threat_pulse, 4.0, dt)
         s.glitch = max(self.glitch_pulse, 0.08 * load * (random.random() < 0.05))
 
-        # pupil dilates with load and threat
         s.pupil_scale = _approach(s.pupil_scale, 0.2 + 0.35 * load + 0.3 * s.threat, 3.0, dt)
 
-        # lid: sleepy when quiet, wide when threatened, plus blinks
         self.quiet_time = self.quiet_time + dt if load < 0.05 else 0.0
         drowsy = min(1.0, self.quiet_time / 20.0)
         base = 0.62 + 0.2 * s.threat + 0.08 * load - 0.35 * drowsy
@@ -170,8 +135,6 @@ class SignalMixer:
         return s
 
 
-# --------------------------------------------------------------------------- watcher
-
 class NetWatcher:
     def __init__(self, demo: bool = False, iface: str | None = None,
                  trusted_ips: set[str] | None = None) -> None:
@@ -185,7 +148,6 @@ class NetWatcher:
         self.syn_targets: dict[str, deque] = defaultdict(lambda: deque(maxlen=64))
         self._stop = threading.Event()
 
-    # ---- public
     def start(self) -> None:
         target = self._demo_loop if self.demo else self._sniff_loop
         threading.Thread(target=target, daemon=True).start()
@@ -206,9 +168,8 @@ class NetWatcher:
         self.log.clear()
         return out
 
-    # ---- internals
     def _emit(self, ev: Event) -> None:
-        if self.demo:   # keep the HUD counters alive in demo mode
+        if self.demo:
             if ev.kind == "new_device":
                 self.known_macs[f"demo-{ev.host}"] = ev.host
             elif not _is_local(ev.host):
@@ -234,7 +195,7 @@ class NetWatcher:
                 ip = pkt[ARP].psrc if ARP in pkt else (pkt[IP].src if IP in pkt else "")
                 if mac not in self.known_macs and ip and _is_local(ip):
                     self.known_macs[mac] = ip
-                    if len(self.known_macs) > 1:   # skip the very first (usually us/router)
+                    if len(self.known_macs) > 1:
                         self._emit(Event("new_device", ip, note=f"mac={mac}"))
             if IP not in pkt:
                 return
@@ -247,10 +208,9 @@ class NetWatcher:
                 note = ""
                 if DNSQR in pkt:
                     note = pkt[DNSQR].qname.decode(errors="ignore").rstrip(".")
-                if len(self.seen_remote) > 50:   # first minute of normal traffic isn't scary
+                if len(self.seen_remote) > 50:
                     self._emit(Event("foreign", remote, note=note))
 
-            # crude port-scan detection: one source SYNing many ports on us
             if TCP in pkt and pkt[TCP].flags == "S" and _is_local(dst):
                 q = self.syn_targets[src]
                 q.append((time.time(), pkt[TCP].dport))
@@ -266,7 +226,7 @@ class NetWatcher:
         except PermissionError:
             self.log.append(f"{TAG} [ERR] need admin rights + Npcap (falling back to demo)")
             self._demo_loop()
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             self.log.append(f"{TAG} [ERR] sniff failed: {e} (falling back to demo)")
             self._demo_loop()
 
@@ -287,8 +247,6 @@ class NetWatcher:
             time.sleep(0.05)
 
 
-# --------------------------------------------------------------------------- self-test
-
 if __name__ == "__main__":
     import sys
     print(f"{TAG} {APP_NAME} online - watching" + (" (demo)" if "--live" not in sys.argv else ""))
@@ -303,7 +261,7 @@ if __name__ == "__main__":
             last = now
             for line in w.drain_log():
                 print("\n" + line)
-            bar = lambda v: "#" * int(v * 20)  # noqa: E731
+            bar = lambda v: "#" * int(v * 20)
             print(f"\ryaw={s.yaw:+.2f} pitch={s.pitch:+.2f} pupil={s.pupil_scale:.2f} "
                   f"lid={s.lid_open:.2f} threat={bar(s.threat):<20} glitch={bar(s.glitch):<20}",
                   end="", flush=True)

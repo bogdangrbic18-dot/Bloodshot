@@ -6,4 +6,3 @@ dist/
 installer_output/
 *.spec
 dbip-country-ipv4.npz
-captures/

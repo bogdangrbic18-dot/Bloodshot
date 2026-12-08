@@ -1,7 +1,3 @@
-"""Long-term memory: what every app did, minute by minute, stored in a small SQLite file.
-
-Powers the History page, the morning summary and "while you were away".
-"""
 from __future__ import annotations
 
 import os
@@ -31,7 +27,7 @@ def day_of(ts: float) -> str:
 
 def day_bounds(day: str) -> tuple[float, float]:
     t0 = time.mktime(time.strptime(day, "%Y-%m-%d"))
-    t1 = time.mktime(time.strptime(day_of(t0 + 26 * 3600), "%Y-%m-%d"))   # next local midnight (DST-safe)
+    t1 = time.mktime(time.strptime(day_of(t0 + 26 * 3600), "%Y-%m-%d"))
     return t0, t1
 
 
@@ -41,14 +37,13 @@ class History:
         self.db = sqlite3.connect(self.path)
         self.db.executescript(SCHEMA)
         self.session = f"{int(time.time())}"
-        self._traffic = defaultdict(lambda: [0, 0])         # (minute, app) -> [in, out]
-        self._remotes = defaultdict(lambda: [0, 0.0, "", ""])  # (day, app, ip) -> [bytes, last, host, cc]
-        self._apps: dict[str, tuple] = {}                    # app -> (name, exe, first, last)
+        self._traffic = defaultdict(lambda: [0, 0])
+        self._remotes = defaultdict(lambda: [0, 0.0, "", ""])
+        self._apps: dict[str, tuple] = {}
         self._countries: dict[tuple, float] = {}
         self.known_apps = {r[0] for r in self.db.execute("SELECT app FROM apps")}
         self.known_countries = {(a, c) for a, c in self.db.execute("SELECT app, cc FROM countries")}
 
-    # ------------------------------------------------------------------ recording (called per packet)
     def note(self, ts: float, app_key: str, name: str, exe: str, inbound: int, outbound: int,
              ip: str, host: str, cc: str):
         t = self._traffic[(int(ts // 60), app_key)]
@@ -100,9 +95,7 @@ class History:
         self.db.execute("DELETE FROM findings WHERE last < ?", (cut,))
         self.db.commit()
 
-    # ------------------------------------------------------------------ reading
     def summary(self, t0: float, t1: float) -> dict:
-        """Everything the History page and the summaries need for the period [t0, t1)."""
         db = self.db
         m0, m1 = int(t0 // 60), int(t1 // 60)
         apps = db.execute(
@@ -121,7 +114,7 @@ class History:
                               "ORDER BY first_seen", (t0, t1)).fetchall()
         new_countries = db.execute("SELECT c.app, COALESCE(a.name, c.app), c.cc, c.first_seen FROM countries c "
                                    "LEFT JOIN apps a ON a.app = c.app WHERE c.first_seen >= ? AND c.first_seen < ? "
-                                   "AND c.first_seen - COALESCE(a.first_seen, 0) > 300 "   # not an app's 1st country
+                                   "AND c.first_seen - COALESCE(a.first_seen, 0) > 300 "
                                    "ORDER BY c.first_seen", (t0, t1)).fetchall()
         days = sorted({day_of(t0), day_of(max(t0, t1 - 1))})
         q = ",".join("?" * len(days))
@@ -153,7 +146,6 @@ def human(n: float) -> str:
 
 
 def one_liner(s: dict) -> str:
-    """'↓ 1.2 GB  ↑ 230 MB · 14 apps · busiest: Chrome (800 MB) · 2 findings'"""
     if not s["apps"]:
         return "No internet activity recorded."
     top = s["apps"][0]

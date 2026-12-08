@@ -1,27 +1,3 @@
-"""
-BLOODSHOT // CAPTURE  -  desktop packet analyzer with a living eye.
-
-    python capture_app.py            watch your internet connection (asks for Administrator, needs Npcap)
-    python capture_app.py --demo     simulated traffic, no admin needed
-    python capture_app.py --read x.pcap
-
-    python capture_app.py --tray     start hidden in the system tray
-    python capture_app.py --autostart on|off      start with Windows (in the tray)
-
-Pages (left sidebar, or Ctrl+1..9, Ctrl+0):
-    Overview       health score, the eye, what needs your attention
-    Apps           which program talks to whom and where (country), block / allow
-    Findings       grouped incidents in plain English, with resolve / trust / ignore / block
-    History        day by day: what your PC did, new programs, findings
-    Packets        the full Wireshark-style packet list, dissection and hex
-    Devices        everything seen on the LAN, mark devices as trusted
-    Conversations  who talks to whom
-    DNS & Web      lookups and websites (TLS SNI)
-    Protocols      protocol mix
-    Blocked        everything blocked in Windows Firewall, with undo
-
-Only capture on networks you own or have permission to monitor.
-"""
 from __future__ import annotations
 
 import argparse
@@ -48,7 +24,6 @@ from ui_widgets import (APP, ASH, BLOOD, BONE, CRIMSON, GOOD, QSS, SEV_COLOR, SE
                         HealthGauge, IncidentCard, IOGraph, PacketModel, ProtoBars, StreamDialog, Tile, ago, body,
                         fill, h1, h2, human_bytes, is_admin, list_interfaces, make_table, mono, muted, page_header,
                         panel, pill, search_box)
-
 
 
 class MainWindow(QMainWindow, AppsPage, HistoryPage, BlockedPage, TrayMode, Blocking):
@@ -150,13 +125,12 @@ class MainWindow(QMainWindow, AppsPage, HistoryPage, BlockedPage, TrayMode, Bloc
             self.combo.setCurrentIndex(self.combo.findData(("demo", None)))
             self.toggle_capture()
         else:
-            self.combo.setCurrentIndex(0)                  # ★ adapter = your internet connection
+            self.combo.setCurrentIndex(0)
             if is_admin():
                 self.toggle_capture()
             else:
-                self.need_admin = True                     # UAC was declined: explain instead of nagging
+                self.need_admin = True
 
-    # ================================================================== top bar
     def build_topbar(self):
         f = QFrame()
         f.setObjectName("topbar")
@@ -169,7 +143,7 @@ class MainWindow(QMainWindow, AppsPage, HistoryPage, BlockedPage, TrayMode, Bloc
         brand.setFixedWidth(178)
         lay.addWidget(brand)
         self.combo = QComboBox()
-        for name, desc in list_interfaces():           # ★ your internet connection comes first
+        for name, desc in list_interfaces():
             self.combo.addItem(f"⌁  {desc}", ("live", name))
         self.combo.addItem("◉  Demo traffic (simulated)", ("demo", None))
         self.combo.addItem("📂  Open capture file…", ("file", None))
@@ -203,14 +177,13 @@ class MainWindow(QMainWindow, AppsPage, HistoryPage, BlockedPage, TrayMode, Bloc
 
     def go(self, i: int):
         if self.nav.currentRow() != i:
-            self.nav.setCurrentRow(i)      # re-enters go() through the signal
+            self.nav.setCurrentRow(i)
             return
         self.stack.setCurrentIndex(i)
         self.cards_version = -1
         self._hist_drawn = 0
         self.refresh_slow()
 
-    # ================================================================== overview
     def build_overview(self, lay):
         lay.addWidget(self.build_away_banner())
         hero = panel()
@@ -356,7 +329,6 @@ class MainWindow(QMainWindow, AppsPage, HistoryPage, BlockedPage, TrayMode, Bloc
         self.settings["ignored_kinds"] = sorted(self.an.ignored_kinds)
         self.settings.save()
 
-    # ================================================================== packets
     def build_packets(self, lay):
         bar = QHBoxLayout()
         self.filter = QLineEdit()
@@ -420,7 +392,6 @@ class MainWindow(QMainWindow, AppsPage, HistoryPage, BlockedPage, TrayMode, Bloc
         self.pk_status = muted("", wrap=False)
         lay.addWidget(self.pk_status)
 
-    # ================================================================== findings
     def build_findings(self, lay):
         lay.addWidget(page_header(
             "Findings", "Similar events are grouped into one finding. Open one to see what it means and what to do. "
@@ -719,7 +690,6 @@ class MainWindow(QMainWindow, AppsPage, HistoryPage, BlockedPage, TrayMode, Bloc
             self.go(P_PACKETS)
             self.jump_to_packet(no)
 
-    # ================================================================== devices
     def build_devices(self, lay):
         lay.addWidget(page_header("Devices", "Every device seen on your local network. Trust the ones you "
                                              "recognise and they will never be flagged. Double-click to see its packets."))
@@ -785,7 +755,6 @@ class MainWindow(QMainWindow, AppsPage, HistoryPage, BlockedPage, TrayMode, Bloc
             self.go(P_PACKETS)
             self.set_filter(" || ".join(f"ip.addr == {ip}" for ip in ips))
 
-    # ================================================================== conversations
     def build_convs(self, lay):
         lay.addWidget(page_header("Conversations", "Who is talking to whom. Double-click one to see its packets."))
         self.conv_search = search_box("Search address or app…", self.refresh_convs)
@@ -813,7 +782,6 @@ class MainWindow(QMainWindow, AppsPage, HistoryPage, BlockedPage, TrayMode, Bloc
         self.go(P_PACKETS)
         self.set_filter(f"ip.addr == {a} && ip.addr == {b}" + (f" && port == {pa} && port == {pb}" if pa else ""))
 
-    # ================================================================== dns & web
     def build_dnsweb(self, lay):
         lay.addWidget(page_header("DNS & Web", "Which names your devices look up, and which websites they "
                                                "connect to (read from the encrypted connection's server name)."))
@@ -854,7 +822,6 @@ class MainWindow(QMainWindow, AppsPage, HistoryPage, BlockedPage, TrayMode, Bloc
         fill(self.dns_tbl, [(f"{t:.2f}", cl, qn, ty, a or "…") for t, no, cl, qn, ty, a in ds[:400]],
              colors=lambda r, c: ASH if c == 0 else (CRIMSON if c == 2 else None))
 
-    # ================================================================== protocols
     def build_protocols(self, lay):
         lay.addWidget(page_header("Protocols", "The mix of traffic on the wire, by packet count."))
         p = panel()
@@ -865,7 +832,6 @@ class MainWindow(QMainWindow, AppsPage, HistoryPage, BlockedPage, TrayMode, Bloc
         pl.addStretch()
         lay.addWidget(p, 1)
 
-    # ================================================================== capture control
     def toggle_capture(self):
         if self.source is not None:
             self.stop()
@@ -887,7 +853,6 @@ class MainWindow(QMainWindow, AppsPage, HistoryPage, BlockedPage, TrayMode, Bloc
             self.start(ce.DemoTraffic(), "demo traffic")
 
     def on_source_picked(self, _i):
-        """Picking another adapter (or demo) while capturing switches to it right away."""
         if self.source is not None and self.combo.currentData()[0] != "file":
             self.stop()
             self.toggle_capture()
@@ -905,7 +870,7 @@ class MainWindow(QMainWindow, AppsPage, HistoryPage, BlockedPage, TrayMode, Bloc
             an.resolver = self.tracker
             self.hist = self.history_db("history.sqlite")
         else:
-            self.hist = None                       # opened files aren't added to your history
+            self.hist = None
         an.history = self.hist
         if self.hist:
             an.known_apps = set(self.hist.known_apps)
@@ -921,7 +886,7 @@ class MainWindow(QMainWindow, AppsPage, HistoryPage, BlockedPage, TrayMode, Bloc
         if name not in self.histories:
             try:
                 self.histories[name] = History(name)
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 self.toast_msg(f"History unavailable: {e}")
                 return None
         return self.histories[name]
@@ -944,7 +909,7 @@ class MainWindow(QMainWindow, AppsPage, HistoryPage, BlockedPage, TrayMode, Bloc
     def clear(self):
         self.flush_history()
         an = ce.Analyzer()
-        an.trusted |= self.an.trusted | set(self.settings["trusted"])   # keep the user's choices
+        an.trusted |= self.an.trusted | set(self.settings["trusted"])
         an.ignored_kinds |= self.an.ignored_kinds | set(self.settings["ignored_kinds"])
         self.an = an
         self.sync_blocked()
@@ -972,13 +937,11 @@ class MainWindow(QMainWindow, AppsPage, HistoryPage, BlockedPage, TrayMode, Bloc
             QApplication.quit()
 
     def now(self) -> float:
-        """Capture-relative 'now', so 'x ago' also works for opened files."""
         return self.an.recs[-1].t if self.an.recs else 0.0
 
     def learning_left(self) -> float:
         return max(0.0, ce.LEARN_SECONDS - self.now())
 
-    # ================================================================== data pump
     def pump(self):
         src = self.source
         if src is not None and src.error:
@@ -990,7 +953,7 @@ class MainWindow(QMainWindow, AppsPage, HistoryPage, BlockedPage, TrayMode, Bloc
             for _ in range(3000):
                 try:
                     pkt = src.q.get_nowait()
-                except Exception:  # noqa: BLE001
+                except Exception:
                     break
                 rec, alerts = self.an.add(pkt)
                 out += rec.outbound
@@ -1019,7 +982,7 @@ class MainWindow(QMainWindow, AppsPage, HistoryPage, BlockedPage, TrayMode, Bloc
         if not q:
             return
         self.last_toast = time.time()
-        if self.window_hidden():                       # in the tray: a desktop notification instead
+        if self.window_hidden():
             inc = q[0]
             if len(q) == 1:
                 self.notify(f"Bloodshot · {inc.title}", inc.text("what"), lambda: self.open_incident(inc))
@@ -1053,7 +1016,6 @@ class MainWindow(QMainWindow, AppsPage, HistoryPage, BlockedPage, TrayMode, Bloc
         if v < sb.maximum() - 2 and self.chk_scroll.isChecked() and self.table.underMouse():
             self.chk_scroll.setChecked(False)
 
-    # ================================================================== slow refresh
     def update_nav(self):
         opens = self.an.open_incidents()
         unseen = sum(not i.seen for i in opens)
@@ -1121,7 +1083,6 @@ class MainWindow(QMainWindow, AppsPage, HistoryPage, BlockedPage, TrayMode, Bloc
         elif page == P_BLOCKED:
             self.refresh_blocked()
 
-    # ================================================================== filter
     def validate_filter(self, text):
         try:
             ce.compile_filter(text)
@@ -1153,7 +1114,6 @@ class MainWindow(QMainWindow, AppsPage, HistoryPage, BlockedPage, TrayMode, Bloc
             self.table.scrollToBottom()
         self.refresh_slow()
 
-    # ================================================================== selection / details
     def select_row(self, row):
         idx = self.model.index(row, 1)
         self.table.setCurrentIndex(idx)
@@ -1210,7 +1170,7 @@ class MainWindow(QMainWindow, AppsPage, HistoryPage, BlockedPage, TrayMode, Bloc
                 try:
                     val = layer.getfieldval(f.name)
                     shown = f.i2repr(layer, val)
-                except Exception:  # noqa: BLE001
+                except Exception:
                     val, shown = None, "?"
                 if isinstance(val, bytes) and len(val) > 64:
                     shown = val[:64].hex() + f"… ({len(val)} bytes)"
@@ -1248,7 +1208,7 @@ class MainWindow(QMainWindow, AppsPage, HistoryPage, BlockedPage, TrayMode, Bloc
             if n == "Raw":
                 proto = rec.proto if rec.proto not in ("TCP", "UDP", "IPv4") else "Data"
                 return f"{proto} payload ({len(g('load'))} bytes)"
-        except Exception:  # noqa: BLE001
+        except Exception:
             pass
         return n
 
@@ -1280,7 +1240,6 @@ class MainWindow(QMainWindow, AppsPage, HistoryPage, BlockedPage, TrayMode, Bloc
         self.hex.setHtml("<div style='font-family:Cascadia Mono,Consolas,DejaVu Sans Mono;white-space:pre'>"
                          + "<br>".join(out) + "</div>")
 
-    # ================================================================== menus & actions
     def table_menu(self, pos: QPoint):
         idx = self.table.indexAt(pos)
         if not idx.isValid():
@@ -1359,7 +1318,6 @@ def make_icon() -> QIcon:
 
 
 def elevate_self(extra: str) -> bool:
-    """Re-run this app as Administrator (UAC prompt). True if the elevated copy started."""
     try:
         import ctypes
         if getattr(sys, "frozen", False):
@@ -1367,7 +1325,7 @@ def elevate_self(extra: str) -> bool:
         else:
             exe, args = sys.executable, f'"{os.path.abspath(__file__)}" {extra}'
         return ctypes.windll.shell32.ShellExecuteW(None, "runas", exe, args, os.getcwd(), 1) > 32
-    except Exception:  # noqa: BLE001
+    except Exception:
         return False
 
 
@@ -1375,7 +1333,6 @@ INSTANCE = "bloodshot-capture"
 
 
 def signal_running_instance(msg: str = "show") -> bool:
-    """If Bloodshot is already running, ask it to show itself. True if one answered."""
     from PySide6.QtNetwork import QLocalSocket
     sock = QLocalSocket()
     sock.connectToServer(INSTANCE)
@@ -1392,7 +1349,7 @@ def listen_for_instances(window):
     from PySide6.QtNetwork import QLocalServer
     QLocalServer.removeServer(INSTANCE)
     server = QLocalServer(window)
-    server.setSocketOptions(QLocalServer.SocketOption.WorldAccessOption)   # the non-admin launcher can knock
+    server.setSocketOptions(QLocalServer.SocketOption.WorldAccessOption)
 
     def on_conn():
         c = server.nextPendingConnection()
@@ -1420,7 +1377,7 @@ def main():
                     help="eye animation frame rate (default 60; try 120/144 on a fast PC)")
     a = ap.parse_args()
 
-    if a.autostart or a.remove_firewall_rules:         # used by the installer / uninstaller
+    if a.autostart or a.remove_firewall_rules:
         import autostart
         import firewall
         ok, msg = True, ""
@@ -1436,9 +1393,8 @@ def main():
     EyeWidget.FPS = max(10, min(240, a.fps))
     live = not a.demo and not a.read
     if not a.read and signal_running_instance("hide" if a.tray else "show"):
-        sys.exit(0)                                    # already running: bring that window up instead
+        sys.exit(0)
     if live and sys.platform == "win32" and not is_admin() and not a.no_elevate:
-        # watching real traffic needs Administrator: ask once (UAC) and hand over to the elevated copy
         extra = f"--no-elevate --fps {EyeWidget.FPS}" + (" --tray" if a.tray else "")
         if elevate_self(extra):
             sys.exit(0)
@@ -1446,16 +1402,16 @@ def main():
         try:
             import ctypes
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("bloodshot.capture")
-        except Exception:  # noqa: BLE001
+        except Exception:
             pass
     app = QApplication(sys.argv)
     app.setApplicationName("Bloodshot Capture")
-    app.setQuitOnLastWindowClosed(False)               # closing the window can leave it in the tray
+    app.setQuitOnLastWindowClosed(False)
     if sys.platform == "win32":
-        try:                                         # 1 ms Windows timer resolution so frames land on time
+        try:
             import ctypes
             ctypes.windll.winmm.timeBeginPeriod(1)
-        except Exception:  # noqa: BLE001
+        except Exception:
             pass
     app.setStyleSheet(QSS)
     app.setWindowIcon(make_icon())

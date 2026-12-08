@@ -1,17 +1,3 @@
-"""
-eye_renderer.py - BLOODSHOT's 3D spherical crimson / black / white ASCII eye.
-
-How it works
-  1. At start-up a high-resolution eye texture is generated procedurally
-     (iris fibres, red streaks, limbal ring, veined sclera) plus a skin texture.
-  2. Every frame each of the 168 x 74 glyph cells is ray-cast onto a sphere,
-     the sphere normal is inverse-rotated by (yaw, pitch) so the eye "looks"
-     there, and the texture is sampled at that point (with the pupil warping
-     the iris as it dilates).
-  3. Luminance picks a glyph, the texture colour is snapped to a gothic
-     3-tone ramp (black / crimson / bone-white), and glyphs are stamped from
-     a pre-rendered atlas.
-"""
 from __future__ import annotations
 
 import math
@@ -19,13 +5,13 @@ import math
 import cv2
 import numpy as np
 
-RAMP = " .`:,;'-~=+*xcoaOX#%&@"       # dark -> bright
+RAMP = " .`:,;'-~=+*xcoaOX#%&@"
 
 BONE = np.array([0.93, 0.90, 0.90])
 CRIMSON = np.array([0.88, 0.06, 0.18])
 BLOOD = np.array([0.45, 0.0, 0.05])
 
-IRIS_R = 0.40          # angular radius of the iris on the sphere (0..1 = 0..90 deg)
+IRIS_R = 0.40
 PUPIL_MIN, PUPIL_MAX = 0.08, 0.22
 
 
@@ -34,7 +20,7 @@ def _smooth_noise_1d(rng, n, octaves=(8, 32, 128, 512), weights=(1, .6, .4, .3))
     xs = np.arange(n)
     for o, w in zip(octaves, weights):
         pts = rng.random(o + 1)
-        pts[-1] = pts[0]                                     # wrap around
+        pts[-1] = pts[0]
         out += w * np.interp(xs, np.linspace(0, n, o + 1), pts)
     out -= out.min()
     return out / out.max()
@@ -51,9 +37,9 @@ def _noise_2d(rng, h, w, scales=(4, 16, 64, 256), weights=(1, .5, .35, .25)):
 
 class EyeRenderer:
     TEX = 1024
-    EYE_SCALE = 0.74      # smaller = smaller eye in the window
-    TILT_DEG = -7.0       # outer (right) corner slightly higher, like a real eye
-    IRIS_DEPTH = 0.04     # how far the iris sits behind the cornea (parallax)
+    EYE_SCALE = 0.74
+    TILT_DEG = -7.0
+    IRIS_DEPTH = 0.04
 
     def __init__(self, cols: int = 168, rows: int = 74, cell_w: int = 8, cell_h: int = 12,
                  seed: int = 13) -> None:
@@ -67,12 +53,11 @@ class EyeRenderer:
         ys = ((np.arange(rows) + 0.5) / rows * 2 - 1) * aspect
         self.x, self.y = np.meshgrid(xs, ys)
 
-        self.eye_tex = self._build_eye_texture()           # (T, T, 4) rgb + lum
-        self.skin_tex = self._build_skin_texture()          # (rows, cols, 4)
+        self.eye_tex = self._build_eye_texture()
+        self.skin_tex = self._build_skin_texture()
         self.flicker = self.rng.random((rows, cols))
         self.pupil_xy = (0.5, 0.5)
 
-    # ================================================================== textures
     def _build_atlas(self) -> None:
         atlas = np.zeros((len(RAMP), self.ch, self.cw), np.uint8)
         for i, c in enumerate(RAMP):
@@ -86,7 +71,6 @@ class EyeRenderer:
         self.atlas = np.concatenate([atlas, block])
 
     def _build_eye_texture(self) -> np.ndarray:
-        """Texture in polar 'eye space': centre = front of eyeball, edge = 90 deg."""
         T, rng = self.TEX, self.rng
         yy, xx = np.mgrid[0:T, 0:T].astype(np.float32)
         u, v = xx / T * 2 - 1, yy / T * 2 - 1
@@ -94,7 +78,6 @@ class EyeRenderer:
         th = np.arctan2(v, u)
         tbin = ((th + np.pi) / (2 * np.pi) * 4096).astype(int) % 4096
 
-        # ---------------- iris (r in [0, IRIS_R]) in normalised iris radius ir
         ir = r / IRIS_R
         twist = 0.06 * np.sin(ir * 5.0)
         tb2 = ((th + twist + np.pi) / (2 * np.pi) * 4096).astype(int) % 4096
@@ -102,14 +85,12 @@ class EyeRenderer:
         fib_b = _smooth_noise_1d(rng, 4096, (128, 512, 2048), (1, .7, .7))[tbin]
         fibres = 0.55 * fib_a + 0.45 * fib_b
         fibres = np.clip((fibres - 0.2) / 0.6, 0, 1) ** 0.9
-        # red streaks: sparse thick radial bands
         streak = _smooth_noise_1d(rng, 4096, (24, 96, 384), (1, .6, .3))[tb2]
         red = np.clip((streak - 0.52) / 0.2, 0, 1)
         red *= np.clip(1 - np.abs(ir - 0.62) / 0.40, 0, 1)
         red = np.clip(red * 1.3, 0, 1)
-        # rings
-        limbus = np.clip((ir - 0.84) / 0.10, 0, 1)                    # dark outer ring
-        inner_dark = np.exp(-((ir - 0.36) / 0.06) ** 2) * 0.55        # around pupil
+        limbus = np.clip((ir - 0.84) / 0.10, 0, 1)
+        inner_dark = np.exp(-((ir - 0.36) / 0.06) ** 2) * 0.55
         collarette = np.exp(-((ir - 0.48) / 0.045) ** 2) * 0.35
         crypts = _noise_2d(rng, T, T, (16, 64, 256), (1, .6, .4))
         iris_l = (0.45 + 0.65 * fibres) * (0.8 + 0.3 * crypts) + collarette
@@ -118,7 +99,6 @@ class EyeRenderer:
         iris_rgb = BONE[None, None] * (1 - red[..., None]) + CRIMSON[None, None] * red[..., None]
         iris_l = np.maximum(iris_l, red * 0.55 * (1 - limbus))
 
-        # ---------------- sclera: off-white, darker toward the edges, branching veins
         base = 0.92 - 0.35 * np.clip((r - IRIS_R) / (1 - IRIS_R), 0, 1) ** 1.5
         mott = _noise_2d(rng, T, T)
         sclera_l = base * (0.85 + 0.15 * mott)
@@ -128,7 +108,6 @@ class EyeRenderer:
             pts = [(x, y)]
             while life > 0:
                 ang += rng.normal(0, 0.35)
-                # bias inward toward the iris
                 to_c = math.atan2(T / 2 - y, T / 2 - x)
                 ang += 0.12 * math.atan2(math.sin(to_c - ang), math.cos(to_c - ang))
                 step = rng.uniform(6, 14)
@@ -153,7 +132,6 @@ class EyeRenderer:
         sclera_rgb = BONE[None, None] * (1 - veins[..., None]) + CRIMSON[None, None] * veins[..., None]
         sclera_l = sclera_l * (1 - 0.25 * veins)
 
-        # ---------------- combine with a soft iris edge
         m = np.clip((IRIS_R * 1.02 - r) / 0.012, 0, 1)[..., None]
         rgb = iris_rgb * m + sclera_rgb * (1 - m)
         lum = iris_l * m[..., 0] + sclera_l * (1 - m[..., 0])
@@ -163,7 +141,6 @@ class EyeRenderer:
         rows, cols, rng = self.rows, self.cols, self.rng
         n = _noise_2d(rng, rows, cols, (3, 9, 27, 81), (1, .7, .5, .6))
         speck = rng.random((rows, cols))
-        # wrinkle folds following the lid curves
         x, y = np.meshgrid(np.linspace(-1, 1, cols), np.linspace(-0.66, 0.66, rows))
         folds = 0.5 + 0.5 * np.sin((y + 0.55 * (1 - x ** 2)) * 38 + 4 * n)
         lum = np.clip(0.10 + 0.55 * n * folds + 0.55 * (speck > 0.8) * n, 0, 1)
@@ -171,12 +148,10 @@ class EyeRenderer:
         rgb = BONE[None, None] * (1 - redness[..., None]) + CRIMSON[None, None] * redness[..., None]
         return np.dstack([rgb, lum]).astype(np.float32)
 
-    # ================================================================== frame
     def render(self, t: float, yaw: float, pitch: float, pupil_scale: float,
                lid_open: float, threat: float, glitch: float = 0.0) -> np.ndarray:
         rows, cols = self.rows, self.cols
 
-        # ---- eye-local coordinates: scaled down and tilted (outer corner higher)
         S = self.EYE_SCALE
         tilt = math.radians(self.TILT_DEG)
         ct, st = math.cos(tilt), math.sin(tilt)
@@ -184,15 +159,12 @@ class EyeRenderer:
         x = (ct * x0 + st * y0) / S
         y = (-st * x0 + ct * y0) / S
 
-        # ---- ray-cast onto the eyeball
         R = 0.98
         ex, ey = x / R, (y - 0.02) / R
         rr = ex ** 2 + ey ** 2
         on_ball = rr < 1
         ez = np.sqrt(np.clip(1 - rr, 0, 1))
 
-        # inverse-rotate normals by yaw (around Y) then pitch (around X)
-        # positive yaw = look right, positive pitch = look up
         a, b = -np.clip(yaw, -1, 1) * 0.62, -np.clip(pitch, -1, 1) * 0.48
         ca, sa, cb, sb = math.cos(a), math.sin(a), math.cos(b), math.sin(b)
         nx = ca * ex + sa * ez
@@ -200,19 +172,15 @@ class EyeRenderer:
         ny = cb * ey - sb * nz
         nz = sb * ey + cb * nz
 
-        rho = np.arccos(np.clip(nz, -1, 1)) / (np.pi / 2)       # 0 = front, 1 = 90 deg
+        rho = np.arccos(np.clip(nz, -1, 1)) / (np.pi / 2)
         ang = np.arctan2(ny, nx)
 
-        # ---- 3D iris: a flat disc recessed behind the clear cornea.
-        # Trace the view ray (straight into the screen) from the sphere surface
-        # down to the iris plane, so the iris shifts and foreshortens with parallax.
-        lim = IRIS_R * np.pi / 2                                  # limbus angle
-        zi = math.cos(lim) - self.IRIS_DEPTH                      # iris plane depth
-        dxv, dzv = -sa, -ca                                       # view dir (0,0,-1) rotated
+        lim = IRIS_R * np.pi / 2
+        zi = math.cos(lim) - self.IRIS_DEPTH
+        dxv, dzv = -sa, -ca
         dyv = -sb * dzv
         dzv = cb * dzv
         cornea = nz > math.cos(lim)
-        # refract the view ray into the cornea (Snell's law, n = 1.376)
         eta = 1 / 1.376
         cosi = -(nx * dxv + ny * dyv + nz * dzv)
         kk = np.sqrt(np.clip(1 - eta ** 2 * (1 - cosi ** 2), 0, 1))
@@ -220,17 +188,14 @@ class EyeRenderer:
         rdx, rdy, rdz = eta * dxv + f * nx, eta * dyv + f * ny, eta * dzv + f * nz
         tq = (zi - nz) / np.minimum(-1e-3, rdz)
         qx, qy = nx + tq * rdx, ny + tq * rdy
-        rq = np.hypot(qx, qy) / math.sin(lim) * IRIS_R * 0.95     # 0.95 = cornea magnifies
+        rq = np.hypot(qx, qy) / math.sin(lim) * IRIS_R * 0.95
         rho = np.where(cornea, np.minimum(rq, IRIS_R * 1.02), rho)
         ang = np.where(cornea, np.arctan2(qy, qx), ang)
-        # the iris is in shadow where the limbus wall blocks the light
         iris_depth_shade = np.clip(1 - 0.55 * np.clip((rq / IRIS_R - 0.78) / 0.25, 0, 1), 0.3, 1)
 
-        # where the pupil centre is on screen (0..1), used for the cursor reflex
         k = int(np.argmin(np.where(on_ball, rho, 9)))
         self.pupil_xy = ((k % cols + 0.5) / cols, (k // cols + 0.5) / rows)
 
-        # pupil warp: compress/expand the iris texture radially like a real iris
         rp = PUPIL_MIN + (PUPIL_MAX - PUPIL_MIN) * float(np.clip(pupil_scale, 0, 1))
         rp_tex = IRIS_R * 0.36
         in_iris = rho < IRIS_R
@@ -246,43 +211,35 @@ class EyeRenderer:
         col = samp[..., :3].copy()
         lum = samp[..., 3].copy()
 
-        # ---- lighting from the sphere normals (screen space)
         light = np.array([-0.45, -0.55, 0.70])
         light /= np.linalg.norm(light)
         ndl = ex * light[0] + ey * light[1] + ez * light[2]
         lam = np.clip(ndl, 0, 1)
-        rimdark = np.clip(ez, 0, 1) ** 0.35                       # edges curve away -> darker
+        rimdark = np.clip(ez, 0, 1) ** 0.35
         lum *= (0.30 + 0.85 * lam) * (0.55 + 0.45 * rimdark)
         lum = np.where(cornea, lum * iris_depth_shade, lum)
         lum = np.where(pupil, 0.0, lum)
 
-        # ---- wet specular: reflect the light off the surface (Phong).
-        # The cornea bulges out of the eyeball, so give it a tighter curvature;
-        # the highlight slides across it as the eye turns.
-        gx, gy, gz = math.sin(-a) * cb, math.sin(-b) * 1.0, ca * cb  # gaze axis in screen space
+        gx, gy, gz = math.sin(-a) * cb, math.sin(-b) * 1.0, ca * cb
         bulge = np.where(cornea, 0.9, 0.0)
         cnx, cny, cnz = ex + bulge * (ex - gx * 0.6), ey + bulge * (ey + gy * 0.6), ez
         nrm = np.sqrt(cnx ** 2 + cny ** 2 + cnz ** 2) + 1e-6
         cnx, cny, cnz = cnx / nrm, cny / nrm, cnz / nrm
         cdl = cnx * light[0] + cny * light[1] + cnz * light[2]
-        refl_z = 2 * cdl * cnz - light[2]                         # reflected ray . view(0,0,1)
+        refl_z = 2 * cdl * cnz - light[2]
         spec = np.clip(refl_z, 0, 1) ** np.where(cornea, 180, 40) * np.where(cornea, 1.6, 0.35)
-        # a second, dimmer window light from the right
         l2 = np.array([0.55, -0.25, 0.80]); l2 /= np.linalg.norm(l2)
         cdl2 = cnx * l2[0] + cny * l2[1] + cnz * l2[2]
         spec += np.clip(2 * cdl2 * cnz - l2[2], 0, 1) ** 260 * np.where(cornea, 0.9, 0.0)
         spec = np.clip(spec * on_ball, 0, 1)
         lum = np.maximum(lum, spec)
         col = col * (1 - spec[..., None]) + BONE * spec[..., None]
-        self._hot = spec > 0.55                                   # drawn as solid glints
+        self._hot = spec > 0.55
 
-        # threat: the sclera flushes
         if threat > 0.01:
             redmask = (col[..., 0] - col[..., 1]) > 0.2
             col = np.where(redmask[..., None], col, col * (1 - 0.45 * threat) + CRIMSON * 0.45 * threat)
 
-        # ---- eyelids: asymmetric almond (pointed inner corner on the left,
-        #      upper-lid peak nearer the inner side), upper lid driven by lid_open
         W = 1.10
         u = np.clip(x / W, -1, 1)
         base = np.clip(1 - u ** 2, 0, None)
@@ -292,27 +249,20 @@ class EyeRenderer:
         bot = 0.46 * lo_shape + 0.07
         inside = (y > top) & (y < bot) & on_ball & (np.abs(x) < W)
         lid_dist = np.minimum(y - top, bot - y)
-        # lids cast shadows onto the eyeball: a deep band under the upper lid
-        # (light comes from above) and a soft one along the lower lid
         up_sh = np.clip((y - top) / 0.16, 0, 1) ** 0.7
         lo_sh = np.clip((bot - y) / 0.07, 0, 1) ** 0.5
         lum *= 0.12 + 0.88 * up_sh * lo_sh
-        # wet pink waterline along the lower lid
         water = inside & (bot - y < 0.035) & (np.abs(x) < 0.9 * W)
         col = np.where(water[..., None], CRIMSON * 0.9 + BONE * 0.1, col)
         lum = np.where(water, np.maximum(lum, 0.35), lum)
 
-        # caruncle: small fleshy crimson patch in the inner corner
         car = inside & (x < -0.82 * W) & (np.abs(y - (top + bot) / 2) < 0.06)
         col = np.where(car[..., None], CRIMSON, col)
         lum = np.where(car, 0.45, lum)
 
         skin_col = self.skin_tex[..., :3] * (0.85 + 0.3 * threat)
-        # skin: lit near the eye socket, fading into darkness further away
         away = np.hypot(x / 1.25, y / 0.75)
         fade = np.clip(1.25 - away, 0, 1) ** 1.2
-        # height field: eyeball bulging under the lids, lid margins, crease groove,
-        # brow ridge above and a soft bag below -> normals -> lambert
         ball = np.sqrt(np.clip(1 - (x / 1.25) ** 2 - ((y + 0.02) / 0.95) ** 2, 0, 1))
         lid_lip = np.exp(-((y - top + 0.03) / 0.05) ** 2) * 0.10 * (~inside)
         lo_lip = np.exp(-((y - bot - 0.025) / 0.04) ** 2) * 0.07 * (~inside)
@@ -322,7 +272,7 @@ class EyeRenderer:
         bag = np.exp(-(((y - bot - 0.22) / 0.12) ** 2 + (x / 0.9) ** 2)) * 0.06
         H = 0.55 * ball + lid_lip + lo_lip + crease + brow + bag
         gy_, gx_ = np.gradient(H)
-        sx = self.cols / 2 * S                                   # cells per local unit (x)
+        sx = self.cols / 2 * S
         sy = self.rows / 2 / (self.height / self.width) * S
         hnx, hny = -gx_ * sx, -gy_ * sy
         hnz = np.ones_like(H) * 1.0
@@ -330,13 +280,10 @@ class EyeRenderer:
         skin_light = np.clip((hnx * light[0] + hny * light[1] + hnz * light[2]) / hn, 0, 1)
         skin_lum = self.skin_tex[..., 3] * (0.10 + 0.55 * fade) * (0.25 + 1.25 * skin_light ** 1.5)
         skin_lum = np.clip(skin_lum, 0, 1)
-        # dark lid rims
         rim = (~inside) & (np.abs(lid_dist) < 0.045 / S * 0.8)
         skin_lum = np.where(rim, 0.03, skin_lum)
 
-        # ---- faint eyelashes: curved strands sweeping up/outward from the upper lid,
-        #      shorter and sparser ones under the lower lid
-        d_up = top - y                                           # >0 above the upper lid
+        d_up = top - y
         length = 0.16 * (0.35 + 0.65 * base ** 0.5)
         sweep = x - d_up * (0.25 + 0.9 * u) - d_up ** 2 * 3.0 * np.sign(u)
         strand = np.abs(((sweep * 34) % 1.0) - 0.5) < 0.16
@@ -354,11 +301,9 @@ class EyeRenderer:
         lum = np.where(inside, lum, skin_lum)
         col = np.where(inside[..., None], col, skin_col)
 
-        lum = lum ** 0.8                                         # denser glyphs
-        # film grain + flicker
+        lum = lum ** 0.8
         lum = np.clip(lum + (self.rng.random((rows, cols)) - 0.5) * 0.07, 0, 1)
 
-        # ---- 3-tone gothic ramp: snap colours to black / crimson / bone
         redness = np.clip((col[..., 0] - col[..., 1]) * 1.6, 0, 1)
         three = BONE * (1 - redness[..., None]) + CRIMSON * redness[..., None]
         three = np.where((lum < 0.18)[..., None], BLOOD * 1.3, three)
@@ -366,11 +311,10 @@ class EyeRenderer:
         three = np.where(hot[..., None], np.array([1.0, 0.97, 0.97]), three)
         return self._stamp(np.where(hot, 2.0, lum), three, glitch)
 
-    # ================================================================== stamping
     def _stamp(self, lum: np.ndarray, col: np.ndarray, glitch: float) -> np.ndarray:
         rows, cols, ch, cw = self.rows, self.cols, self.ch, self.cw
         idx = np.clip((lum * (len(RAMP) - 1)).round().astype(int), 0, len(RAMP) - 1)
-        idx = np.where(lum > 1.5, len(RAMP), idx)                 # solid glint glyph
+        idx = np.where(lum > 1.5, len(RAMP), idx)
 
         if glitch > 0.02:
             for _ in range(int(glitch * 18 * max(1, cols // 168))):

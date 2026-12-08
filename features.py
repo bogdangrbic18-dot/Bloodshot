@@ -1,10 +1,3 @@
-"""Bloodshot Capture - the "daily driver" features, mixed into MainWindow:
-
-    AppsPage     which program talks to whom, with block / allow
-    HistoryPage  day-by-day history, morning summary, "while you were away"
-    BlockedPage  everything Bloodshot blocked in Windows Firewall
-    TrayMode     lives in the system tray, red eye on alerts, start with Windows
-"""
 from __future__ import annotations
 
 import ipaddress
@@ -48,8 +41,6 @@ def is_ip(s: str) -> bool:
     except ValueError:
         return False
 
-
-# ============================================================================ blocking actions (shared)
 
 class Blocking:
     def sync_blocked(self):
@@ -133,8 +124,6 @@ class Blocking:
         self.refresh_slow()
         return True
 
-
-# ============================================================================ Apps page
 
 class AppsPage:
     def build_apps(self, lay):
@@ -354,8 +343,6 @@ class AppsPage:
         m.exec(self.ad_servers.viewport().mapToGlobal(pos))
 
 
-# ============================================================================ History page
-
 class HistoryPage:
     def build_history(self, lay):
         lay.addWidget(page_header("History", "What your PC did on the internet, day by day. Kept on this PC only, "
@@ -478,8 +465,6 @@ class HistoryPage:
         h.flush()
 
 
-# ============================================================================ Blocked page
-
 class BlockedPage:
     def build_blocked(self, lay):
         lay.addWidget(page_header("Blocked", "Programs and addresses Bloodshot blocked in Windows Defender Firewall. "
@@ -534,11 +519,8 @@ class BlockedPage:
         self.refresh_slow()
 
 
-# ============================================================================ tray, notifications, summaries
-
 class TrayMode:
     def make_actions(self):
-        """Settings actions shared by the ⚙ menu and the tray menu (created before any page)."""
         self.really_quit = False
         self.tray = None
         self._tray_click = None
@@ -675,7 +657,6 @@ class TrayMode:
         return not self.isVisible() or self.isMinimized()
 
     def notify(self, title: str, text: str, on_click=None, alert=True) -> bool:
-        """Desktop notification when the window isn't on screen. Returns False if it wasn't shown."""
         if not self.tray or not self.window_hidden():
             return False
         self._tray_click = on_click
@@ -697,7 +678,6 @@ class TrayMode:
         QApplication.quit()
 
     def hide_to_tray(self) -> bool:
-        """Called from closeEvent. True if we hid instead of quitting."""
         if self.really_quit or not self.tray or not self.settings["close_to_tray"]:
             return False
         self.hide()
@@ -710,7 +690,6 @@ class TrayMode:
                                   QSystemTrayIcon.MessageIcon.Information, 8000)
         return True
 
-    # ---------------------------------------------------------------- summaries
     def build_away_banner(self):
         f = QFrame()
         f.setObjectName("panel")
@@ -759,7 +738,6 @@ class TrayMode:
         self.mark_seen()
 
     def periodic(self):
-        """Every minute: remember the user is here, send the morning summary, keep history tidy."""
         if not self.window_hidden() and self.isActiveWindow():
             self.mark_seen()
         today = day_of(time.time())

@@ -1,14 +1,3 @@
-"""
-BLOODSHOT // CAPTURE - a crimson packet analyzer in your terminal.
-
-    python capture.py                 # demo traffic (no admin needed)
-    python capture.py --live          # real traffic (Windows: Npcap + run as Administrator)
-    python capture.py --read x.pcap   # open a capture file
-    python capture.py --live --iface "Wi-Fi" --bpf "not port 22"
-
-Keys:  /  filter      space  pause      a  auto-scroll      s  stats/alerts panel
-       ctrl+s  save .pcap      c  clear      enter  inspect packet      q  quit
-"""
 from __future__ import annotations
 
 import argparse
@@ -45,10 +34,7 @@ BANNER = [
 ]
 
 
-# ============================================================================ widgets
-
 class MiniEye(Static):
-    """A small ASCII eye that glances toward inbound (left) / outbound (right) traffic."""
 
     def on_mount(self):
         self.gaze, self.target, self.alarm = 0.0, 0.0, 0.0
@@ -114,8 +100,6 @@ class HexView(Static):
         self.update(t)
 
 
-# ============================================================================ app
-
 class Capture(App):
     TITLE = "BLOODSHOT // CAPTURE"
     CSS = f"""
@@ -171,7 +155,6 @@ class Capture(App):
         self.last_alert = ""
         self.flash = 0.0
 
-    # ------------------------------------------------------------------ layout
     def compose(self) -> ComposeResult:
         with Horizontal(id="top"):
             yield Static(id="banner")
@@ -210,7 +193,6 @@ class Capture(App):
         self.set_interval(0.25, self.refresh_status)
         tbl.focus()
 
-    # ------------------------------------------------------------------ data
     def pump(self):
         tbl = self.query_one("#packets", DataTable)
         added = 0
@@ -218,7 +200,7 @@ class Capture(App):
         while added < 800:
             try:
                 pkt = self.source.q.get_nowait()
-            except Exception:  # noqa: BLE001
+            except Exception:
                 break
             ts = float(getattr(pkt, "time", time.time()))
             if self.t0 is None:
@@ -265,7 +247,6 @@ class Capture(App):
         if self.autoscroll and tbl.row_count:
             tbl.move_cursor(row=tbl.row_count - 1, animate=False)
 
-    # ------------------------------------------------------------------ panels
     def refresh_status(self):
         now = time.time()
         pkts = sum(n for t, n in self.rate if now - t < 2) / 2
@@ -337,7 +318,7 @@ class Capture(App):
                 try:
                     val = layer.getfieldval(f.name)
                     shown = f.i2repr(layer, val)
-                except Exception:  # noqa: BLE001
+                except Exception:
                     shown = "?"
                 if isinstance(val, bytes) and len(val) > 48:
                     shown = val[:48].hex() + "…"
@@ -364,11 +345,10 @@ class Capture(App):
                 return "Address Resolution Protocol (" + ("reply" if g("op") == 2 else "request") + ")"
             if n == "Raw":
                 return f"Data ({len(g('load'))} bytes)"
-        except Exception:  # noqa: BLE001
+        except Exception:
             pass
         return n
 
-    # ------------------------------------------------------------------ filter
     @on(Input.Changed, "#filter")
     def filter_typed(self, ev: Input.Changed):
         try:
@@ -390,7 +370,6 @@ class Capture(App):
         self.rebuild()
         self.query_one("#packets").focus()
 
-    # ------------------------------------------------------------------ actions
     def action_focus_filter(self):
         self.query_one("#filter", Input).focus()
 
@@ -433,7 +412,6 @@ class Capture(App):
         self.notify(f"{len(pkts):,} packets → {path}\n(opens in Wireshark too)", title="saved")
 
     def on_resize(self, ev):
-        # small terminal: drop the big logo, keep the data
         wide = ev.size.width >= 150
         self.query_one("#banner").display = wide
         self.side_w = 44 if ev.size.width >= 170 else 38

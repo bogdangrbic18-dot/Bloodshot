@@ -1,4 +1,3 @@
-"""Where Bloodshot keeps its files, plus the small settings file (JSON)."""
 from __future__ import annotations
 
 import json
@@ -7,7 +6,6 @@ import sys
 
 
 def data_dir() -> str:
-    """%LOCALAPPDATA%\\Bloodshot on Windows, ~/.local/share/bloodshot elsewhere (BLOODSHOT_DATA overrides)."""
     d = os.environ.get("BLOODSHOT_DATA")
     if not d:
         if sys.platform == "win32":
@@ -19,20 +17,19 @@ def data_dir() -> str:
 
 
 def resource(name: str) -> str:
-    """A file shipped with the app (works from source and from the PyInstaller build)."""
     base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
     return os.path.join(base, name)
 
 
 DEFAULTS = {
-    "profile": "Balanced",          # which findings pop up: Quiet / Balanced / Paranoid
-    "trusted": [],                  # MACs / IPs / app names the user trusts
-    "ignored_kinds": [],            # finding types the user switched off
-    "blocked": [],                  # firewall rules Bloodshot created: {name, kind, target, label, ts}
-    "close_to_tray": True,          # the X button hides to the tray instead of quitting
+    "profile": "Balanced",
+    "trusted": [],
+    "ignored_kinds": [],
+    "blocked": [],
+    "close_to_tray": True,
     "tray_hint_shown": False,
-    "last_summary_day": "",         # the day the morning summary was last shown
-    "last_seen": 0.0,               # last time the user had the window open (for "while you were away")
+    "last_summary_day": "",
+    "last_seen": 0.0,
 }
 
 

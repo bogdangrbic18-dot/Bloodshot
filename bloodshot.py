@@ -1,11 +1,3 @@
-"""
-BLOODSHOT - the eye that stays up all night watching your network.
-
-    python bloodshot.py            # simulated traffic (no admin needed)
-    python bloodshot.py --live     # real traffic (Windows: Npcap + run as Administrator)
-
-Keys:  M = toggle cursor-follow (on by default) / network gaze   L = toggle event log   F = fullscreen   Q / Esc = quit
-"""
 from __future__ import annotations
 
 import argparse
@@ -20,14 +12,13 @@ import numpy as np
 from eye_renderer import EyeRenderer
 from net_signals import APP_NAME, TAG, NetWatcher
 
-CRIMSON = (40, 20, 220)      # BGR
+CRIMSON = (40, 20, 220)
 DIM = (30, 10, 120)
 WHITE = (225, 225, 235)
 FONT = cv2.FONT_HERSHEY_PLAIN
 
 
 def global_cursor():
-    """Screen-wide cursor position (Windows), or None elsewhere."""
     if sys.platform != "win32":
         return None
     import ctypes
@@ -45,7 +36,7 @@ def screen_size():
             ctypes.windll.user32.SetProcessDPIAware()
             u = ctypes.windll.user32
             return u.GetSystemMetrics(0), u.GetSystemMetrics(1)
-        except Exception:  # noqa: BLE001
+        except Exception:
             pass
     return 1600, 900
 
@@ -57,7 +48,6 @@ def bar(v: float, n: int = 12) -> str:
 
 def draw_hud(img, s, watcher, log, mode, fps, show_log, threat_flash, pupil):
     h, w = img.shape[:2]
-    # top status line
     status = (f"{APP_NAME.upper()} :: {mode} :: {fps:4.1f} FPS :: "
               f"{watcher.mixer.pps:6.0f} pkt/s :: devices {len(watcher.known_macs):2d} :: "
               f"remote {len(watcher.seen_remote):4d}")
@@ -80,7 +70,6 @@ def draw_hud(img, s, watcher, log, mode, fps, show_log, threat_flash, pupil):
 
 
 def set_window_icon(title: str) -> bool:
-    """OpenCV windows show the Python logo; swap in bloodshot.ico (Windows only)."""
     if sys.platform != "win32":
         return True
     try:
@@ -93,11 +82,11 @@ def set_window_icon(title: str) -> bool:
         hwnd = u.FindWindowW(None, title)
         if not hwnd:
             return False
-        for which, size in ((0, 16), (1, 48)):       # ICON_SMALL (title bar), ICON_BIG (taskbar / alt-tab)
-            h = u.LoadImageW(None, ico, 1, size, size, 0x10)   # IMAGE_ICON, LR_LOADFROMFILE
-            u.SendMessageW(hwnd, 0x80, which, h)                # WM_SETICON
+        for which, size in ((0, 16), (1, 48)):
+            h = u.LoadImageW(None, ico, 1, size, size, 0x10)
+            u.SendMessageW(hwnd, 0x80, which, h)
         return True
-    except Exception:  # noqa: BLE001
+    except Exception:
         return True
 
 
@@ -133,18 +122,18 @@ def main() -> None:
     if sys.platform == "win32" and not args.snapshot:
         try:
             import ctypes
-            ctypes.windll.user32.SetProcessDPIAware()   # real pixel coords on scaled displays
-        except Exception:  # noqa: BLE001
+            ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:
             pass
     gaze = [0.0, 0.0]
     pupil_state = [0.5]
     last_print = 0.0
     print(f"[SHADER] Gothic 3-Tone Ink Ramp  |  {args.fps:.1f} FPS  |  Cursor Hook: {'ON' if mouse['on'] else 'OFF'}")
     if sys.platform == "win32":
-        try:                                   # own taskbar entry instead of grouping under python.exe
+        try:
             import ctypes
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("bloodshot.eye")
-        except Exception:  # noqa: BLE001
+        except Exception:
             pass
     if not args.snapshot:
         cv2.namedWindow(win, cv2.WINDOW_NORMAL)
@@ -175,7 +164,6 @@ def main() -> None:
         if mouse["on"]:
             gp = None if args.snapshot else global_cursor()
             if gp is not None:
-                # cursor anywhere on screen, relative to the window centre
                 wx, wy, ww, wh = cv2.getWindowImageRect(win)
                 cx, cy = wx + ww / 2, wy + wh / 2
                 tx = (gp[0] - cx) / max(1, ww * 0.6)
@@ -187,21 +175,17 @@ def main() -> None:
                 ty = (mouse["y"] - 0.5) * 2.2
                 mx, my = int(mouse["x"] * eye.width), int(mouse["y"] * eye.height)
                 cur_u, cur_v = mouse["x"], mouse["y"]
-            # soft-clamp so far-away cursors still read as "looking that way"
             tx, ty = math.tanh(tx), math.tanh(ty)
-            # fast pursuit with a tiny overshoot-free lag, plus network micro-jitter
             k = 1 - math.exp(-14 * dt)
             gaze[0] += (tx - gaze[0]) * k
             gaze[1] += (-ty - gaze[1]) * k
             yaw = gaze[0]
             pitch = gaze[1]
 
-            # pupil reflex: cursor on the pupil = bright light -> constrict fast,
-            # cursor far away -> dilate slowly. Threat still widens it.
             pu, pv = eye.pupil_xy
             d = math.hypot((cur_u - pu) * eye.width, (cur_v - pv) * eye.height) / eye.width
             far = min(1.0, max(0.0, (d - 0.02) / 0.33))
-            far = far * far * (3 - 2 * far)                       # smoothstep
+            far = far * far * (3 - 2 * far)
             target = min(1.0, 0.03 + 0.92 * far + 0.35 * s.threat)
             rate = 9.0 if target < pupil_state[0] else 2.2
             pupil_state[0] += (target - pupil_state[0]) * (1 - math.exp(-rate * dt))

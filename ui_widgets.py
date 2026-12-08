@@ -1,4 +1,3 @@
-"""ui_widgets.py - theme and reusable widgets for BLOODSHOT // CAPTURE."""
 from __future__ import annotations
 
 import argparse
@@ -143,7 +142,7 @@ def is_admin() -> bool:
             import ctypes
             return bool(ctypes.windll.shell32.IsUserAnAdmin())
         return os.geteuid() == 0
-    except Exception:  # noqa: BLE001
+    except Exception:
         return False
 
 
@@ -152,7 +151,6 @@ VIRTUAL = ("wan miniport", "loopback", "bluetooth", "hyper-v", "virtualbox", "vm
 
 
 def list_interfaces() -> list[tuple[str, str]]:
-    """Adapters to capture on, best first: the one carrying your internet traffic is marked with a star."""
     best, good, rest = [], [], []
     try:
         from scapy.all import conf
@@ -173,24 +171,21 @@ def list_interfaces() -> list[tuple[str, str]]:
                 rest.append((name, label))
             else:
                 good.append((name, label))
-    except Exception:  # noqa: BLE001
+    except Exception:
         pass
     return best + good + rest
 
 
-# ============================================================================ eye
-
 class EyeWidget(QWidget):
-    """The live 3D Bloodshot eye: follows the mouse, reacts to traffic and threats."""
 
-    FPS = 60                                   # set from --fps / BLOODSHOT_FPS
+    FPS = 60
 
     def __init__(self, parent=None, cols=190, rows=64, scale=0.95, vignette=True):
         super().__init__(parent)
         self.eye = EyeRenderer(cols=cols, rows=rows, cell_w=4, cell_h=6)
         self.eye.EYE_SCALE = scale
         self.vignette = vignette
-        self.floor = 0.0                       # persistent threat from open incidents
+        self.floor = 0.0
         self.setMinimumSize(120, 60)
         self.yaw = self.pitch = 0.0
         self.pupil = 0.5
@@ -205,7 +200,7 @@ class EyeWidget(QWidget):
         self.last = time.time()
         self._draw_rect = QRectF()
         self.timer = QTimer(self)
-        self.timer.setTimerType(Qt.TimerType.PreciseTimer)   # default coarse timer can't hold 60+ fps on Windows
+        self.timer.setTimerType(Qt.TimerType.PreciseTimer)
         self.timer.timeout.connect(self.tick)
         self.timer.start(max(1, round(1000 / self.FPS)))
 
@@ -224,7 +219,6 @@ class EyeWidget(QWidget):
         now = time.time()
         dt = min(0.1, max(1e-4, now - self.last))
         self.last = now
-        # gaze: the mouse anywhere on screen, nudged by traffic direction
         c = self.mapToGlobal(self.rect().center())
         p = QCursor.pos()
         tx = math.tanh((p.x() - c.x()) / max(200, self.width() * 0.9)) + 0.15 * self.kick
@@ -232,7 +226,6 @@ class EyeWidget(QWidget):
         k = 1 - math.exp(-12 * dt)
         self.yaw += (tx - self.yaw) * k
         self.pitch += (-ty - self.pitch) * k
-        # pupil reflex: cursor on the pupil constricts it, distance + load dilate it
         r = self._draw_rect
         if r.width() > 0:
             pu, pv = self.eye.pupil_xy
@@ -244,7 +237,6 @@ class EyeWidget(QWidget):
             self.pupil += (target - self.pupil) * (1 - math.exp(-rate * dt))
         self.threat = max(self.floor, self.threat * math.exp(-0.25 * dt))
         self.glitch *= math.exp(-3.0 * dt)
-        # lids + blinks (wider when threatened)
         base = 0.72 + 0.15 * self.threat
         if now >= self.next_blink and self.blink_t < 0:
             self.blink_t = 0.0
@@ -274,7 +266,6 @@ class EyeWidget(QWidget):
         p.drawImage(self._draw_rect, img)
         if not self.vignette:
             return
-        # vignette so it melts into the header
         g = QLinearGradient(0, 0, self.width(), 0)
         g.setColorAt(0, QColor(0, 0, 0, 255))
         g.setColorAt(0.12, QColor(0, 0, 0, 0))
@@ -282,8 +273,6 @@ class EyeWidget(QWidget):
         g.setColorAt(1, QColor(0, 0, 0, 255))
         p.fillRect(self.rect(), g)
 
-
-# ============================================================================ small widgets
 
 class Tile(QFrame):
     def __init__(self, label: str):
@@ -308,7 +297,6 @@ class Tile(QFrame):
 
 
 class IOGraph(QWidget):
-    """Packets per second over the last 90 s, with alert markers."""
 
     def __init__(self):
         super().__init__()
@@ -394,8 +382,6 @@ class ProtoBars(QWidget):
             y += 26
 
 
-# ============================================================================ packet table model
-
 class PacketModel(QAbstractTableModel):
     COLS = ["", "No.", "Time", "Source", "Destination", "App", "Protocol", "Length", "Info"]
 
@@ -460,8 +446,6 @@ class PacketModel(QAbstractTableModel):
         self.endResetModel()
 
 
-# ============================================================================ follow stream
-
 class StreamDialog(QDialog):
     def __init__(self, parent, an: ce.Analyzer, rec: ce.Rec):
         super().__init__(parent)
@@ -515,11 +499,6 @@ class StreamDialog(QDialog):
         self.view.setHtml("".join(out) or f"<p style='color:{ASH}'>No payload bytes in this stream.</p>")
 
 
-# ============================================================================ main window
-
-
-# ============================================================================ new widgets
-
 def ago(seconds: float) -> str:
     seconds = max(0, seconds)
     if seconds < 60:
@@ -542,7 +521,6 @@ SEV_NAME = {"HIGH": "HIGH RISK", "MED": "MEDIUM", "LOW": "LOW"}
 
 
 class HealthGauge(QWidget):
-    """A ring showing the network health score 0..100."""
 
     def __init__(self):
         super().__init__()
@@ -578,7 +556,6 @@ class HealthGauge(QWidget):
 
 
 class IncidentCard(QFrame):
-    """One grouped finding. Click to open it."""
 
     def __init__(self, inc, now: float, on_click, compact=False):
         super().__init__()
@@ -632,8 +609,6 @@ class IncidentCard(QFrame):
     def mousePressEvent(self, ev):
         self.on_click(self.inc)
 
-
-# ============================================================================ page helpers
 
 GOOD = "#7fbf8a"
 
@@ -712,7 +687,6 @@ def make_table(cols, widths=None):
 
 
 def fill(table: QTableWidget, rows, keys=None, colors=None):
-    """Fill a table in place, keeping the selected row if its key survives."""
     sel_key = None
     cur = table.currentRow()
     if keys is not None and cur >= 0 and table.item(cur, 0) is not None:
@@ -745,7 +719,6 @@ def search_box(placeholder, on_change):
 
 
 class HourBars(QWidget):
-    """24 bars, one per hour: download (crimson) stacked under upload (bone)."""
 
     def __init__(self):
         super().__init__()
@@ -787,7 +760,6 @@ class HourBars(QWidget):
 
 
 class ShareBar(QWidget):
-    """One horizontal bar split by share (e.g. countries), with a legend under it."""
 
     COLORS = ["#e0143c", "#ff6f8a", "#b0102f", "#ffb3c1", "#8b0019", "#cfa6ad", "#5a0a18"]
 

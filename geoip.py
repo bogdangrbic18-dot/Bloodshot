@@ -1,12 +1,3 @@
-"""Offline IP -> country lookup using the free DB-IP "IP to Country Lite" database.
-
-The database (CC BY 4.0, "IP Geolocation by DB-IP", https://db-ip.com) is downloaded once and
-then refreshed monthly in the background. It's stored as a compact numpy file so lookups are a
-binary search (microseconds).
-
-    python geoip.py --update     download / refresh it now
-    python geoip.py 8.8.8.8      look an address up
-"""
 from __future__ import annotations
 
 import bisect
@@ -31,7 +22,7 @@ MAX_AGE_DAYS = 40
 _lock = threading.Lock()
 _starts = _ends = _codes = None
 _cache: dict[str, str] = {}
-_overrides: dict[str, str] = {}      # demo traffic registers made-up countries here
+_overrides: dict[str, str] = {}
 status = "not loaded"
 
 COUNTRY_NAMES = {
@@ -105,7 +96,7 @@ def _load():
                     _cache.clear()
                 status = f"{len(_starts):,} ranges"
                 return True
-            except Exception:  # noqa: BLE001
+            except Exception:
                 continue
     return False
 
@@ -118,7 +109,7 @@ def _download(log=print) -> bool:
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "Bloodshot/1.0"})
             raw = urllib.request.urlopen(req, timeout=60).read()
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             log(f"geoip: {url}: {e}")
             continue
         starts, ends, codes = [], [], []
@@ -146,11 +137,10 @@ def _stale() -> bool:
     p = os.path.join(data_dir(), FILE)
     if os.path.exists(p):
         return time.time() - os.path.getmtime(p) > MAX_AGE_DAYS * 86400
-    return not os.path.exists(resource(FILE))       # a bundled copy is fine until the user's own copy exists
+    return not os.path.exists(resource(FILE))
 
 
 def start(update=True):
-    """Load whatever we have now; fetch/refresh in the background if needed."""
     _load()
     if update and _stale():
         def bg():
@@ -164,7 +154,6 @@ def override(ip: str, cc: str):
 
 
 def country(ip: str) -> str:
-    """Two-letter code, 'LAN' for private/local addresses, '' if unknown."""
     if not ip:
         return ""
     cc = _overrides.get(ip) or _cache.get(ip)
@@ -176,7 +165,7 @@ def country(ip: str) -> str:
         return ""
     if a.is_private or a.is_multicast or a.is_loopback or a.is_link_local or a.is_reserved:
         cc = "LAN"
-    elif a.version == 6 or _starts is None:      # the lite database we keep is IPv4 only
+    elif a.version == 6 or _starts is None:
         cc = ""
     else:
         n = int(a)
@@ -203,7 +192,7 @@ def name(cc: str) -> str:
 if __name__ == "__main__":
     if "--update" in sys.argv:
         ok = _download()
-        if ok and "--bundle" in sys.argv:            # build step: also leave a copy next to the sources
+        if ok and "--bundle" in sys.argv:
             import shutil
             shutil.copy(os.path.join(data_dir(), FILE), os.path.join(os.path.dirname(os.path.abspath(__file__)), FILE))
         sys.exit(0 if ok else 1)
